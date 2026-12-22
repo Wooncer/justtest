@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Поручения · Диспетчер</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<section id="access" aria-label="Доступ"><div id="entry">Загрузка…</div></section>
+<aside hidden>
+  <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5849ee"/><path d="M7 11 28 7 17 29l-2-10z" fill="#fff"/><path d="m15 19 13-12-10 15-1 7z" fill="#ada6ff"/></svg>Диспетчер</div>
+  <nav aria-label="Разделы"></nav>
+  <div class="bottom">
+    <button id="profile" title="Профиль" aria-haspopup="dialog"></button>
+  </div>
+</aside>
+<main hidden>
+<header><div><h1></h1><span id="date"></span></div><div class="commands"><button id="refresh" title="Обновить" aria-label="Обновить"></button><button id="mic" aria-label="Голосовой ввод" title="Голосовой ввод" class="secondary"></button><button id="create" class="primary"></button></div></header>
+<button class="secondary" id="voice" hidden>Разобрать голосовое</button>
+<div id="stats"></div>
+<div class="tools"><div id="tabs"></div><label id="searchBox"><input type="search" id="search" placeholder="Поиск по поручениям" aria-label="Поиск по номеру, категории или автору"></label></div>
+<section id="queue" aria-label="Очередь"></section>
+</main>
+<dialog aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>
