@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org/js/telegram-web-app.js; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Поручения · Диспетчер</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<aside>
+  <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5849ee"/><path d="M7 11 28 7 17 29l-2-10z" fill="#fff"/><path d="m15 19 13-12-10 15-1 7z" fill="#ada6ff"/></svg>Диспетчер</div>
+  <nav aria-label="Разделы"></nav>
+  <div class="bottom">
+    <section class="demo"><button id="demo">Демо</button><p id="hint"></p></section>
+    <button id="profile" title="Сменить демо-профиль" aria-haspopup="dialog"></button>
+  </div>
+</aside>
+<main>
+<header><div><h1></h1><span id="date"></span></div><button id="create" class="primary"></button></header>
+<div id="stats"></div>
+<div class="tools"><div id="tabs"></div><label id="searchBox"><input type="search" id="search" placeholder="Поиск по поручениям" aria-label="Поиск по номеру, категории или автору"></label></div>
+<section id="queue" aria-label="Очередь"></section>
+</main>
+<dialog aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>
