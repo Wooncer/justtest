@@ -1,3 +1,4 @@
+import {speechResource} from './resources.js'
 import {Problem,fail,requireThat,sameSecret,run,noRights} from './util.js'
 import {authorize,admin,config,enter,link,unlink} from './access.js'
 import {mutate,viewQueue} from './queue.js'
@@ -73,6 +74,7 @@ export async function handle(req,env,assets){
       return result instanceof Response?result:json(result)
     }
     const pathname=url.pathname==='/'?'/index.html':url.pathname
+    if(req.method==='GET'&&pathname.startsWith('/speech-assets/'))return speechResource(pathname)
     if(pathname==='/favicon.ico')return new Response(null,{status:204})
     if(!['GET','HEAD'].includes(req.method)||!Object.hasOwn(assets,pathname))return new Response('Страница не найдена',{status:404,headers})
     const type=pathname.endsWith('.html')?'text/html':pathname.endsWith('.css')?'text/css':'text/javascript'

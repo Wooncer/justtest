@@ -1,19 +1,46 @@
-// Loaded only after the user opts in. No app data or credentials enter this worker.
-import {pipeline,env} from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js'
-
-env.allowLocalModels=false
-env.backends.onnx.wasm.numThreads=1
-env.backends.onnx.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/'
+// Expose only coarse progress and text. Audio never enters a network request.
+const cdn='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/'
+const version='5332fcc35e32a33b86612b9a57a89be7906102b1'
 self.onmessage=async({data})=>{
+  let stage='engine'
   try{
-    const transcribe=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{
-      quantized:true,
+    self.postMessage({stage})
+    let lib,base
+    try{
+      lib=await import('./speech-assets/transformers.min.js')
+      base=new URL('./speech-assets/',self.location.href).href
+    }catch{
+      lib=await import(cdn+'transformers.min.js')
+      base=cdn
+    }
+    const {pipeline,env}=lib
+    // Private WebViews may expose CacheStorage but refuse caches.open().
+    // Let the browser use its HTTP cache instead.
+    env.useBrowserCache=false
+    env.allowLocalModels=true
+    env.localModelPath=new URL('./speech-assets/',self.location.href).href
+    env.allowRemoteModels=true
+    env.backends.onnx.wasm.numThreads=1
+    env.backends.onnx.wasm.wasmPaths=base
+    stage='model'
+    self.postMessage({stage})
+    let last=0
+    const model=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{
+      quantized:true,revision:version,
       progress_callback:p=>{
-        if(p.status==='progress'&&Number.isFinite(p.progress))self.postMessage({progress:Math.round(p.progress)})
+        if(p.status!=='progress'||!Number.isFinite(p.loaded))return
+        const mb=Math.floor(p.loaded/1048576)
+        if(mb>last){last=mb;self.postMessage({mb})}
       }
     })
-    self.postMessage({ready:true})
-    const result=await transcribe(data,{language:'russian',task:'transcribe',chunk_length_s:30,stride_length_s:5})
+    stage='recognition'
+    self.postMessage({stage})
+    const result=await model(data,{language:'russian',task:'transcribe',chunk_length_s:30,stride_length_s:5})
     self.postMessage({text:result.text})
-  }catch{self.postMessage({error:true})}
+  }catch(err){
+    const reason=String(err?.message||err)
+    const error=/out of memory|allocation failed|memory access/i.test(reason)?'memory':
+      /wasm|webassembly|simd|backend available/i.test(reason)?'wasm':stage
+    self.postMessage({error})
+  }
 }

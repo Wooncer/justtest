@@ -5,7 +5,7 @@ import {userView} from './access.js'
 async function snapshot(db,me){
   const restricted=me.role==='manager'
   const r=await db.batch([
-    statement(db,'SELECT rev FROM branch WHERE singleton=1'),
+    statement(db,'SELECT rev,EXISTS(SELECT 1 FROM speech WHERE id=1) AS speech FROM branch WHERE singleton=1'),
     statement(db,'SELECT id,name,role FROM staff'),
     restricted?statement(db,'SELECT payload FROM tasks WHERE author=?',me.id):statement(db,'SELECT payload FROM tasks'),
     statement(db,'SELECT id,tg FROM staff WHERE id=? AND active=1 AND generation=? AND role=?',me.id,me.generation,me.role),
@@ -13,12 +13,12 @@ async function snapshot(db,me){
   ])
   const actor=r[3].results[0]
   requireThat(actor&&(!me.viaBot||actor.tg===me.tg),denied,401)
-  return {state:{rev:r[0].results[0].rev,users:r[1].results,tasks:r[2].results.map(t=>JSON.parse(t.payload))},
+  return {speech:!!r[0].results[0].speech,state:{rev:r[0].results[0].rev,users:r[1].results,tasks:r[2].results.map(t=>JSON.parse(t.payload))},
     actor, draft:r[4].results[0]}
 }
 export async function viewQueue(env,me){
-  const {state,draft,actor}=await snapshot(env.DB,me)
-  return {...visible(state,me.id),me:userView({...me,tg:actor.tg}),voice:!!(draft&&JSON.parse(draft.data).voice),timezone:zone(env)}
+  const {state,draft,actor,speech}=await snapshot(env.DB,me)
+  return {...visible(state,me.id),me:userView({...me,tg:actor.tg}),speech:speech||!!env.GROQ_API_KEY,voice:!!(draft&&JSON.parse(draft.data).voice),timezone:zone(env)}
 }
 export async function mutate(env,me,action,options={}){
   const db=env.DB

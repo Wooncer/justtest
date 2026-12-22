@@ -243,3 +243,20 @@ button:disabled{opacity:.55;cursor:default}
   header h1{font-size:21px}
   header #date svg{display:none}
 }
+#voiceDialog .inside{padding-top:4px}
+#voiceDialog #dictate,#voiceDialog form .primary,#stopModel{width:100%}
+#voiceDialog form footer{margin-top:14px}
+#voiceDialog small{font-size:14px;line-height:1.4}
+#voiceDialog form textarea{min-height:84px;line-height:1.45}
+#voiceDialog .audioEntry{margin-top:22px;border-top:1px solid var(--line);padding-top:16px}
+#voiceDialog .audioEntry h3{margin:0 0 10px;font-size:15px}
+.voiceFiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.voiceFiles button{padding:7px;line-height:1.3}
+#voiceStatus:empty,#voiceError:empty,#voiceDialog [hidden]{display:none}
+#voiceDialog #voiceError{color:var(--red)}
+#voiceDialog #offline{margin-top:8px;padding:12px}
+#voiceDialog #offline small{margin-bottom:0}
+#voiceDialog #cloudHint{margin-top:16px}
+#voiceDialog audio{display:block;margin:14px 0}
+#voiceDialog #speechOptions{margin-top:10px}
+#voiceDialog label{font-size:15px}

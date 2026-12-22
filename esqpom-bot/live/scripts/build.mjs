@@ -10,7 +10,7 @@ for(const name of await readdir('web')){
 }
 for(const name of ['/index.html','/app.js','/account.js','/style.css','/voice.js','/speech-worker.js'])if(!assets[name])throw Error('Missing '+name)
 let code=''
-for(const name of ['util','model','parse','speech','access','queue','bot','router']){
+for(const name of ['util','model','parse','speech','access','queue','bot','resources','router']){
  let text=await read('server/'+name+'.js')
  const names=Array.from(text.matchAll(/^export (?:async )?(?:class|function|const) (\w+)/gm),m=>m[1])
  text=text.replace(/^import (\{[^}]+\}) from '\.\/(\w+)\.js'\s*$/gm,'const $1=__$2\n').replace(/^export /gm,'')

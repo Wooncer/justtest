@@ -215,7 +215,7 @@ document.addEventListener('click',e=>{
   if(b.id==='create')create()
   if(b.id==='profile')profile()
   if(b.id==='refresh')background(true)
-  if(['voice','mic'].includes(b.id))openVoice({request,refresh,notify,create,local:b.id==='mic'})
+  if(['voice','mic'].includes(b.id))openVoice({request,refresh,notify,create,local:b.id==='mic',cloud:view.speech===true,lead:me.role==='lead'})
 })
 const {request,start,profile}=account({refresh,clear,show,modal,notify,person,roles,esc,current:()=>me})
 function clear(){
