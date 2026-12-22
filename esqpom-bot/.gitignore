@@ -1,0 +1,13 @@
+.env
+.env.*
+.dev.vars*
+.clasprc.json
+.clasp.json
+credentials*.json
+secrets*.json
+*.log
+*.db
+*.sqlite*
+.wrangler/
+node_modules/
+dist/
