@@ -1,4 +1,5 @@
 import {capture} from './recorder.js'
+import {recognizeSpeech} from './speech-client.js'
 const maxBytes=4*1024*1024
 const maxSeconds=60
 function base64(blob){
@@ -64,7 +65,7 @@ export function openVoice({request,refresh,create,local=false,cloud=false,localO
           <button id="again" class="secondary">Заново</button>
           <button id="sendVoice" class="primary">Отправить<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 4l18 8-18 8 3-8zM6 12h15"/></svg></button>
         </div>
-        <div id="cloudSpeech" hidden><button id="download">Распознать на устройстве · 54 МБ</button></div>
+        <div id="cloudSpeech" hidden><button id="download">Распознать на устройстве</button></div>
       </section>
       <details id="manual"><summary>${local?'Файл, диктовка или текст':'Ввести текст вручную'}</summary>
         ${local?`<div class="voiceFiles">
@@ -289,29 +290,11 @@ export function openVoice({request,refresh,create,local=false,cloud=false,localO
     if(signal.aborted)return
     if(typeof Worker==='undefined'||typeof WebAssembly==='undefined')throw Error(errors.wasm)
     status.textContent='Подключаем модуль распознавания…'
-    let worker,watchdog
-    try{
-      return await new Promise((resolve,reject)=>{
-        const failure=code=>reject(Error(errors[code]||errors.recognition))
-        try{worker=new Worker(new URL('./speech-worker.js',import.meta.url),{type:'module',name:localOnly?'local-demo':'whisper'})}
-        catch{return failure('worker')}
-        signal.addEventListener('abort',()=>resolve(null),{once:true})
-        watchdog=setTimeout(()=>failure('timeout'),180000)
-        worker.onerror=worker.onmessageerror=()=>failure('worker')
-        worker.onmessage=({data})=>{
-          if(signal.aborted)return
-          if(data.error)failure(data.error)
-          else if(data.stage==='model')status.textContent='Загружаем модель · около 54 МБ при первом запуске'
-          else if(data.stage==='recognition')status.textContent='Распознаём запись на этом устройстве…'
-          else if(data.mb)status.textContent='Загружаем модель · '+data.mb+' МБ'
-          else if('text' in data)data.text?.trim()?resolve(data.text):failure('empty')
-        }
-        worker.postMessage(samples,[samples.buffer])
-      })
-    }finally{
-      clearTimeout(watchdog)
-      worker?.terminate()
-    }
+    return recognizeSpeech(samples,{localOnly,signal,errors,progress(stage){
+      if(stage==='download')status.textContent='Загружаем файлы распознавания…'
+      else if(stage==='model')status.textContent='Открываем модель на устройстве…'
+      else if(stage==='recognition')status.textContent='Распознаём запись на этом устройстве…'
+    }})
   }
   async function provider(signal){
     const type=blob.type.split(';')[0]

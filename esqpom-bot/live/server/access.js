@@ -3,8 +3,8 @@ import {setSpeech,speechConfig} from './speech.js'
 import {random,digest,sameSecret,verifier,fail,requireThat,statement,first,run,rows,changed,botName,denied,noRights,validRole,passwordRules,fullName,limit} from './util.js'
 
 export async function config(env){
-  const branch=await first(env.DB,'SELECT registered FROM branch WHERE singleton=1')
-  return {ready:!!branch,registration:!!branch?.registered,timezone:zone(env),bot:botName(env)}
+  const branch=await first(env.DB,'SELECT registration_open FROM branch WHERE singleton=1')
+  return {ready:!!branch,registration:!!branch?.registration_open,timezone:zone(env),bot:botName(env)}
 }
 export async function authorize(env,request){
   const token=request.headers.get('authorization')?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
@@ -56,7 +56,7 @@ async function add(env,b,role,mode){
   // Ограничение UNIQUE на staff.login защищает от одновременных регистраций.
   const id=random(12),salt=random(16)
   const hash=await verifier(b.password,salt,env.PASSWORD_PEPPER)
-  const allowed=mode==='register'?'registered=1':mode==='setup'?'NOT EXISTS(SELECT 1 FROM staff WHERE role=\'lead\')':'singleton=1'
+  const allowed=mode==='register'?'registration_open=1':mode==='setup'?'NOT EXISTS(SELECT 1 FROM staff WHERE role=\'lead\')':'singleton=1'
   const sql=`INSERT OR IGNORE INTO staff(id,name,login,salt,verifier,role,created)
     SELECT ?,?,?,?,?,?,? FROM branch WHERE singleton=1 AND ${allowed}`
   const stmts=[statement(env.DB,sql,id,name,login,salt,hash,role,Date.now())]
@@ -149,7 +149,7 @@ export async function admin(env,me,b){
       await add(env,b,b.role,'admin')
     }else if(b.type==='registration'){
       requireThat(typeof b.registration==='boolean')
-      await run(env.DB,'UPDATE branch SET registered=? WHERE singleton=1',Number(b.registration))
+      await run(env.DB,'UPDATE branch SET registration_open=? WHERE singleton=1',Number(b.registration))
     }else await changeUser(env,b)
   }
   const users=await rows(env.DB,'SELECT id,name,role,active,tg FROM staff ORDER BY created')

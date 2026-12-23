@@ -8,8 +8,8 @@ import {database} from '../scripts/local-db.mjs'
 const origin='https://wooncer.github.io'
 const host='https://esqpom-queue.katerisha.chatgpt.site'
 const allow='access-control-allow-origin'
-const request=(path,method='GET',headers={},env={})=>handle(new Request(host+path,{
-  headers:{origin,'sec-fetch-site':'cross-site',...headers},method
+const request=(path,method='GET',headers={},env={},body)=>handle(new Request(host+path,{
+  headers:{origin,'sec-fetch-site':'cross-site',...headers},method,body
 }),env,{})
 const options=(path,method,requested='',extra={})=>request(path,'OPTIONS',{
   'Access-Control-Request-Method':method,
@@ -46,7 +46,11 @@ test('Pages JSON success and auth errors are readable, cross-origin setup and un
     assert.equal(r.headers.get(allow),origin)
     assert.match(r.headers.get('vary'),/Origin/)
     assert(!r.headers.has('access-control-allow-credentials'))
+    if(path==='/api/config')assert.equal((await r.json()).registration,false)
   }
+  const registration=await request('/api/register','POST',{'content-type':'application/json'},{DB},JSON.stringify({name:'Демо Менеджер',password:'тестовый образец'}))
+  assert.equal(registration.status,403)
+  assert.equal(registration.headers.get(allow),origin)
   for(const r of [
     await request('/api/setup','POST'),await request('/api/telegram','POST'),
     await request('/api/config','GET',{origin:origin+'.example'}),

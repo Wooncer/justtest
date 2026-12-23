@@ -2,10 +2,10 @@ import {DatabaseSync} from 'node:sqlite'
 import {readFileSync,readdirSync} from 'node:fs'
 
 // Tests and managed preview only. Never imported in the production Worker.
-export function database(){
+export function database(through='\uffff'){
   const local=new DatabaseSync(':memory:')
   local.exec('PRAGMA foreign_keys=ON')
-  for(const name of readdirSync('drizzle').filter(s=>s.endsWith('.sql')).sort())local.exec(readFileSync('drizzle/'+name,'utf8'))
+  for(const name of readdirSync('drizzle').filter(s=>s.endsWith('.sql')&&s<=through).sort())local.exec(readFileSync('drizzle/'+name,'utf8'))
   function prepare(sql,args=[]){
     const query=local.prepare(sql)
     function all(){

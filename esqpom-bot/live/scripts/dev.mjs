@@ -10,6 +10,8 @@ const host=values.host??process.env.HOST??'0.0.0.0'
 const port=Number(values.port??process.env.PORT??3000)
 const key=random(),env={DB:database(),OWNER_SETUP_HASH:await digest(key),PASSWORD_PEPPER:random(),SPEECH_MASTER:random(),BRANCH_UTC:3}
 await enter(env,'setup',{key,name:'Тестовый руководитель',password:random()},'preview')
+// Allow preview sign-ups in this process's temporary database.
+env.DB.prepare('UPDATE branch SET registration_open=1 WHERE singleton=1').run()
 const assets=Object.fromEntries(readdirSync('web').map(name=>['/'+name,readFileSync('web/'+name,'utf8')]))
 createServer(async(req,res)=>{
   try{

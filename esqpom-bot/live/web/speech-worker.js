@@ -1,49 +1,54 @@
 import {apiOrigin} from './deployment.js'
+import {speechEngine,whisperRevision,speechFetch} from './speech-cache.js'
+
 const speechRoot=new URL('/speech-assets/',apiOrigin||self.location.href).href
-// Expose only coarse progress and text. Audio never enters a network request.
-const cdn='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/'
-const version='5332fcc35e32a33b86612b9a57a89be7906102b1'
+let model,notify
+self.fetch=speechFetch(self,speechRoot,loading=>notify?.({stage:loading?'download':'model'}))
+
+async function openModel(onModel){
+  let lib,base
+  if(self.name!=='local-demo')try{
+    lib=await import(speechRoot+'transformers.min.js')
+    base=speechRoot
+  }catch{}
+  if(!lib){
+    lib=await import(speechEngine+'transformers.min.js')
+    base=speechEngine
+  }
+  const {pipeline,env}=lib
+  // Transformers' own CacheStorage setup can reject in private WebViews.
+  env.useBrowserCache=false
+  env.allowLocalModels=base===speechRoot
+  env.localModelPath=speechRoot
+  env.allowRemoteModels=true
+  env.backends.onnx.wasm.numThreads=1
+  env.backends.onnx.wasm.wasmPaths=base
+  onModel()
+  return pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{
+    quantized:true,revision:whisperRevision
+  })
+}
+
+// The worker sends progress and text. Recorded samples stay on the device.
 self.onmessage=async({data})=>{
+  if(notify)return
+  // An older Pages tab can still start a worker with bare audio samples.
+  const {id,samples=data}=data
+  notify=message=>self.postMessage({id,...message})
   let stage='engine'
   try{
-    self.postMessage({stage})
-    let lib,base
-    if(self.name!=='local-demo')try{
-      lib=await import(speechRoot+'transformers.min.js')
-      base=speechRoot
-    }catch{}
-    if(!lib){
-      lib=await import(cdn+'transformers.min.js')
-      base=cdn
+    if(!model){
+      notify({stage})
+      model=await openModel(()=>{stage='model';notify({stage})})
     }
-    const {pipeline,env}=lib
-    // Private WebViews may expose CacheStorage but refuse caches.open().
-    // Let the browser use its HTTP cache instead.
-    env.useBrowserCache=false
-    env.allowLocalModels=base===speechRoot
-    env.localModelPath=speechRoot
-    env.allowRemoteModels=true
-    env.backends.onnx.wasm.numThreads=1
-    env.backends.onnx.wasm.wasmPaths=base
-    stage='model'
-    self.postMessage({stage})
-    let last=0
-    const model=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{
-      quantized:true,revision:version,
-      progress_callback:p=>{
-        if(p.status!=='progress'||!Number.isFinite(p.loaded))return
-        const mb=Math.floor(p.loaded/1048576)
-        if(mb>last){last=mb;self.postMessage({mb})}
-      }
-    })
     stage='recognition'
-    self.postMessage({stage})
-    const result=await model(data,{language:'russian',task:'transcribe',chunk_length_s:30,stride_length_s:5})
-    self.postMessage({text:result.text})
+    notify({stage})
+    const result=await model(samples,{language:'russian',task:'transcribe',chunk_length_s:30,stride_length_s:5})
+    notify({text:result.text})
   }catch(err){
     const reason=String(err?.message||err)
     const error=/out of memory|allocation failed|memory access/i.test(reason)?'memory':
       /wasm|webassembly|simd|backend available/i.test(reason)?'wasm':stage
-    self.postMessage({error})
-  }
+    notify({error})
+  }finally{notify=null}
 }

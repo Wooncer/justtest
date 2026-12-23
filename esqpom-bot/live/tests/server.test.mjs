@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {database} from '../scripts/local-db.mjs'
 import {random,digest} from '../server/util.js'
 import {handle} from '../server/router.js'
@@ -7,9 +8,9 @@ import {parseFields,localDue} from '../server/parse.js'
 const pw='тестовый образец'
 const manager={name:'Миша Иванов',password:pw,role:'lead'}
 const job={type:'create',category:'Паспорт',number:'0044',note:'Проба',due:Date.now()+3600000,rev:0}
-async function fixture(t){
+async function fixture(t,DB=database()){
   const key=random()
-  const env={DB:database(),OWNER_SETUP_HASH:await digest(key),BRANCH_UTC:'3',PASSWORD_PEPPER:random(),SPEECH_MASTER:random(),TELEGRAM_SECRET:random(),BOT_TOKEN:'test-stub'}
+  const env={DB,OWNER_SETUP_HASH:await digest(key),BRANCH_UTC:'3',PASSWORD_PEPPER:random(),SPEECH_MASTER:random(),TELEGRAM_SECRET:random(),BOT_TOKEN:'test-stub'}
   t.after(()=>env.DB.close())
   const call=async(path,b,token='',status=200,extra={})=>{
     const headers={'content-type':'application/json',...extra}
@@ -22,9 +23,44 @@ async function fixture(t){
   }
   const boss={key,name:'Ирина Ветрова',password:pw}
   const create=async()=>{const {token}=await call('setup',boss);return token}
-  const auth=async()=>{const lead=await create(),{token:m}=await call('register',manager);return {lead,m}}
-  return {call,boss,create,auth,env}
+  const open=lead=>call('admin',{type:'registration',registration:true},lead)
+  const auth=async()=>{const lead=await create();await open(lead);const {token:m}=await call('register',manager);return {lead,m}}
+  return {call,boss,create,open,auth,env}
 }
+test('new installation requires the lead to add staff or explicitly open registration',async t=>{
+  const {call,boss,create,open}=await fixture(t)
+  assert.equal((await call('config')).registration,false)
+  const lead=await create()
+  assert.equal((await call('config')).registration,false)
+  await call('register',manager,'',403)
+  await call('setup',{...boss,name:'Замена'},'',409)
+  await call('admin',{type:'create',...manager,role:'manager'},lead)
+  const helper={name:'Орлова Анна',password:pw}
+  await call('admin',{type:'create',...helper,role:'helper'},lead)
+  const {token}=await call('login',{...manager,name:'Миша'})
+  assert.equal((await call('state',undefined,token)).me.role,'manager')
+  assert.equal((await call('state',undefined,(await call('login',helper)).token)).me.role,'helper')
+  await call('admin',{type:'registration',registration:true},token,403)
+  assert.equal((await open(lead)).registration,true)
+})
+test('migration closes legacy open registration and keeps lead, session and tasks',async t=>{
+  const DB=database('0000_dispatcher.sql')
+  const {call,boss,create,open}=await fixture(t,DB)
+  const lead=await create()
+  await call('action',job,lead)
+  const before=await call('state',undefined,lead)
+  assert.equal(DB.prepare('SELECT registered FROM branch').first().registered,1)
+  DB.prepare(readFileSync('drizzle/0001_close_registration.sql','utf8')).run()
+  assert.equal(DB.prepare('SELECT registered FROM branch').first().registered,1)
+  assert.deepEqual(await call('state',undefined,lead),before)
+  assert.equal((await call('config')).registration,false)
+  await call('register',manager,'',403)
+  await call('setup',{...boss,name:'Замена'},'',409)
+  await call('admin',{...manager,type:'create',role:'manager'},lead)
+  assert.equal((await call('state',undefined,(await call('login',manager)).token)).me.role,'manager')
+  assert.equal((await open(lead)).registration,true)
+  await call('register',{...manager,name:'Орлова Анна'})
+})
 test('first user, permissions, sessions and passwords',async t=>{
   const {call,boss,env,auth}=await fixture(t)
   assert.equal((await call('config')).ready,false)
@@ -188,8 +224,9 @@ test('server voice and encrypted settings using mocked provider',async t=>{
   assert.equal((await call('state',undefined,m)).speech,false)
 })
 test('surname and exact full name share identity, limits, access and uniqueness',async t=>{
-  const {call,create}=await fixture(t)
+  const {call,create,open}=await fixture(t)
   const lead=await create()
+  await open(lead)
   const full='Семёнов-Орлов Сергей'
   const login=name=>({name,password:pw})
   await call('register',login('И. Сергей'),'',400)
@@ -236,8 +273,8 @@ test('legacy records accept both word orders, preserve ownership and reject ambi
   assert.equal((await call('state',undefined,m)).me.name,'Олег Ким')
 })
 test('concurrent registrations cannot claim the same surname',async t=>{
-  const {create,env}=await fixture(t)
-  await create()
+  const {create,env,open}=await fixture(t)
+  await open(await create())
   const attempt=name=>handle(new Request('https://queue.test/api/register',{method:'POST',
     headers:{'content-type':'application/json'},body:JSON.stringify({name,password:pw})}),env,{})
   const results=await Promise.all(['Ёлкин Антон','ЕЛКИН Пётр'].map(attempt))

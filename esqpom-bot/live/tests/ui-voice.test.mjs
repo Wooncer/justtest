@@ -106,7 +106,7 @@ test('model failure and cancellation do not discard the recording or freeze the 
   let worker
   globalThis.Worker=class {
     constructor(){worker=this}
-    postMessage(){}
+    postMessage({id}){this.id=id}
     terminate(){this.stopped=true}
   }
   const offline=class {
@@ -120,7 +120,7 @@ test('model failure and cancellation do not discard the recording or freeze the 
   await tick()
   element('#download').onclick()
   await tick()
-  worker.onmessage({data:{error:'model'}})
+  worker.onmessage({data:{id:worker.id,error:'model'}})
   await tick()
   assert.equal(worker.stopped,true)
   assert.match(element('#voiceError').textContent,/скачать модель/)
@@ -128,11 +128,19 @@ test('model failure and cancellation do not discard the recording or freeze the 
   assert.equal(element('textarea').readOnly,false)
   element('#download').onclick()
   await tick()
+  const cancelled=worker,late=worker.onmessage
   element('#stopModel').onclick()
   await tick()
-  assert.equal(worker.stopped,true)
+  assert.equal(cancelled.stopped,true)
   assert.equal(element('textarea').readOnly,false)
+  element('#download').onclick()
+  await tick()
+  late({data:{id:cancelled.id,text:'Устаревший текст'}})
+  await tick()
+  assert.equal(element('textarea').value,'')
+  assert.notEqual(worker.id,cancelled.id)
   assert.equal(requests.length,0)
+  element('#stopModel').onclick()
 })
 
 function microphone(t){
@@ -270,7 +278,7 @@ test('stop, listen and send through local Whisper without sending audio',async t
     createBufferSource(){return {connect(){},start(){}}}
   }}
   globalThis.Worker=class {
-    postMessage(){this.onmessage({data:{text:'Паспорт завтра'}})}
+    postMessage({id}){this.onmessage({data:{id,text:'Паспорт завтра'}})}
     terminate(){}
   }
   t.after(()=>delete globalThis.Worker)
