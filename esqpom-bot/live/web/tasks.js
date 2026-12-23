@@ -14,5 +14,5 @@ export function localFields(d){
 const fold=s=>s.trim().toLowerCase().replaceAll('ё','е').replace(/\s+/gu,' ')
 export function taskFilter(query,user){
   const q=fold(query.replace(/^\s*№\s*/u,''))
-  return task=>!q||[task.number,task.category,task.note,user(task.author).name].some(s=>fold(s??'').includes(q))
+  return task=>!q||[task.number,task.action,task.company,task.category,task.note,user(task.author).name].some(s=>fold(s??'').includes(q))
 }

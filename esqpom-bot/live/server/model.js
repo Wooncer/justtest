@@ -47,6 +47,7 @@ export function apply(state,userId,a,now) {
     check(categories.includes(a.category),'Выберите категорию')
     check(Number.isSafeInteger(a.due)&&a.due>now&&a.due<=now+366*86400000,'Укажите будущий срок в пределах года')
     const t={id:'t'+(s.rev+1),rev:0,author:userId,category:a.category,
+      action:clean(a.action??'',240,true),company:clean(a.company??'',160,true),
       number:clean(a.number,40),note:clean(a.note??'',800,true),due:a.due,
       created:now,started:null,closed:null,status:'new',peer:null,priority:0,history:[]}
     log(t,userId,a.type,now)

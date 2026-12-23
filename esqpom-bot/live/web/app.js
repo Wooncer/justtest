@@ -1,3 +1,4 @@
+import {review} from './review.js'
 import {quickDue,localFields,taskFilter} from './tasks.js'
 import {account,setup} from './account.js'
 import {openVoice} from './voice.js'
@@ -84,11 +85,12 @@ function render(){
     `<div class="empty">${icon(q?'search':'done')}<h3>${q?'Ничего не найдено':'Здесь пока нет поручений'}</h3><button data-clear>Показать все открытые</button></div>`
 }
 function badge(t){return `<span class="badge ${esc(t.status)}">${statuses[t.status]}</span>`}
+const docNumber=t=>(t.number==='Без номера'?'':'№ ')+esc(t.number)
 function row(t){
   const late=overdue(t,Date.now())
   const u=user(t.author),i=categories.indexOf(t.category)
   return `<button class="grid row" data-task="${esc(t.id)}">
-    <span class="subject"><span class="pic c${i}">${icon(['file','copy','truck','more'][i])}</span><span>${esc(t.category)}<small>№ ${esc(t.number)}</small></span>${t.peer?'<span class="flag" title="Нужно выбрать приоритет">'+icon('flag')+'</span>':''}</span>
+    <span class="subject"><span class="pic c${i}">${icon(['file','copy','truck','more'][i])}</span><span><span class="rowTitle">${esc(t.action||t.category)}</span>${t.company?'<small class="company">'+esc(t.company)+'</small>':''}<small>${t.action?esc(t.category)+' · ':''}${docNumber(t)}</small></span>${t.peer?'<span class="flag" title="Нужно выбрать приоритет">'+icon('flag')+'</span>':''}</span>
     <span class="author">${avatar(u)}${esc(u.name)}</span>
     <span class="due ${late?'expired':''}">${late?'<strong>Просрочено</strong>':''}${dateText(t.due)}, ${time(t.due)}</span>
     ${badge(t)}${icon('right')}</button>`
@@ -112,7 +114,8 @@ function show(title,body){
   if(!modal.open)modal.showModal()
   modal.scrollTop=0
   tg?.BackButton?.show()
-  modal.querySelector('[autofocus],input,textarea')?.focus()
+  if(modal.querySelector('.review'))modal.querySelector('[data-close]').focus()
+  else modal.querySelector('[autofocus],input,textarea')?.focus()
 }
 modal.onclose=()=>{
   if(modal.open)return
@@ -123,14 +126,15 @@ modal.onclose=()=>{
   to?.focus({preventScroll:true})
 }
 const footer=label=>`<footer><button type="button" data-close>Отмена</button><button class="primary">${label}</button></footer>`
-function create(fields,voiceVersion){
+function create(fields,voiceVersion,raw,recording){
+  if(fields)return review({fields,raw,recording,timezone:view.timezone,categories,show,modal,
+    save:action=>commit({...action,rev:view.rev,voiceVersion})})
   const rev=view.rev
-  const d=new Date(fields?.due??Date.now()+3600000)
+  const d=new Date(Date.now()+3600000)
   const local=localFields(d)
-  show(fields?'Проверьте поручение':'Новое поручение',`<form>
-    ${fields?'<small>Проверьте распознанные данные и заполните пропуски.</small>':''}
+  show('Новое поручение',`<form>
     <label>Номер документа<input name="number" maxlength="40" placeholder="Например, 001234" required autofocus></label>
-    <label>Категория<select name="category" required>${fields?'<option value="">Выберите категорию</option>':''}${categories.map(c=>'<option>'+c+'</option>').join('')}</select></label>
+    <label>Категория<select name="category" required>${categories.map(c=>'<option>'+c+'</option>').join('')}</select></label>
     <div class="quick" role="group" aria-label="Быстрый выбор срока">
       <button type="button" data-due="one">Через час</button>
       <button type="button" data-due="two">Через 2 часа</button>
@@ -146,17 +150,10 @@ function create(fields,voiceVersion){
     form.elements.date.value=next.date
     form.elements.time.value=next.time
   })
-  if(fields){
-    const inputs=form.elements
-    inputs.number.value=fields.number??''
-    inputs.category.value=fields.category??''
-    inputs.note.value=fields.note??''
-    if(!fields.due)inputs.date.value=inputs.time.value=''
-  }
   form.onsubmit=e=>{
     e.preventDefault()
     const {number,category,date,time,note}=Object.fromEntries(new FormData(e.target))
-    commit({type:'create',rev,voiceVersion,number,category,note,due:+new Date(date+'T'+time)})
+    commit({type:'create',rev,number,category,note,due:+new Date(date+'T'+time)})
   }
 }
 async function commit(action){
@@ -174,9 +171,11 @@ async function commit(action){
     notify(action.type==='create'?'Поручение создано':'Изменения сохранены')
   }catch(e){
     inside.querySelector('#error').textContent=e.message
+    inside.querySelector('#error').scrollIntoView({block:'nearest'})
     if(e.status===409||!e.status){
       background()
       if(action.type==='create'&&!e.status){
+        inside.querySelector('form button.primary').dataset.uncertain='true'
         inside.querySelector('form button.primary').disabled=true
         inside.querySelector('#error').textContent+=' Проверьте очередь перед повторным созданием.'
       }
@@ -187,7 +186,7 @@ function detail(t){
   const snapshot=view.tasks
   const own=t.author===me.id, helper=me.role==='helper'
   const action=(a,label,cls='primary')=>`<button class="${cls}" data-action="${a}">${label}</button>`
-  const summary=x=>esc(x.category)+' № '+esc(x.number)
+  const summary=x=>esc(x.category)+' '+docNumber(x)
   const collision=view.tasks.filter(x=>x.id!==t.id&&x.status==='new'&&!x.peer&&x.due===t.due)
   let controls=''
   if(t.peer){
@@ -204,6 +203,8 @@ function detail(t){
   if(t.status==='active'&&helper)controls+=action('finish','Завершить')+action('ask','Задать вопрос','secondary')
   if(t.status==='waiting'&&own)controls+=action('answer','Ответить')
   show(summary(t),`${badge(t)}
+    ${t.action?'<h3>'+esc(t.action)+'</h3>':''}
+    ${t.company?'<p class="company">'+esc(t.company)+'</p>':''}
     <p>Автор · ${esc(user(t.author).name)}</p><p class="${overdue(t,Date.now())?'expired':''}">${overdue(t,Date.now())?'Просрочено':'Срок'} · ${day(t.due)}, ${time(t.due)}</p>
     <p class="note">${esc(t.note)}</p><div class="actions">${controls}</div>
     <h3>История</h3>${t.history.slice().reverse().map(e=>`<article><b>${verbs[e.type]}</b><small>${e.by?esc(user(e.by).name)+' · ':''}${day(e.at)}, ${time(e.at)}</small><div class="note">${esc(e.text)}</div></article>`).join('')}`)
@@ -234,7 +235,7 @@ document.addEventListener('click',e=>{
   if(b.id==='create')create()
   if(b.id==='profile')profile()
   if(b.id==='refresh')background(true)
-  if(['voice','mic'].includes(b.id))openVoice({request,refresh,notify,create,local:b.id==='mic',cloud:view.speech===true,lead:me.role==='lead'})
+  if(['voice','mic'].includes(b.id))openVoice({request,refresh,create,local:b.id==='mic',cloud:view.speech===true})
 })
 const {request,start,profile}=account({refresh,clear,show,modal,notify,person,roles,esc,current:()=>me})
 function clear(){
@@ -245,7 +246,7 @@ function clear(){
   modal.close()
   modal.replaceChildren()
   $('#voiceDialog')?.close()
-  $('#voiceDialog')?.remove()
+
   $('aside').hidden=$('main').hidden=true
   $('#access').hidden=false
   $('#search').value=''

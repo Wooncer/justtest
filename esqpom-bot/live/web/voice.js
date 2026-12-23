@@ -1,6 +1,6 @@
+import {capture} from './recorder.js'
 const maxBytes=4*1024*1024
 const maxSeconds=60
-const formats=['audio/webm','audio/ogg','audio/mp4']
 function base64(blob){
   return new Promise((resolve,reject)=>{
     const reader=new FileReader()
@@ -38,150 +38,179 @@ const errors={
   empty:'Не удалось разобрать слова. Попробуйте ещё раз или используйте диктовку клавиатуры.'
 }
 
-export function openVoice({request,refresh,create,local=false,cloud=false,lead=false}){
+export function openVoice({request,refresh,create,local=false,cloud=false}){
   if(document.getElementById('voiceDialog'))return
   const Native=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition
   const dialog=document.createElement('dialog')
   dialog.id='voiceDialog'
   dialog.setAttribute('aria-labelledby','voiceHeading')
-  dialog.innerHTML=`<div class="modalHead"><h2 id="voiceHeading">${local?'Голосовой ввод':'Голосовое из Telegram'}</h2>
+  dialog.innerHTML=`<div class="modalHead"><h2 id="voiceHeading">${local?'Голосовое поручение':'Голосовое из Telegram'}</h2>
     <button id="voiceClose" aria-label="Закрыть">×</button></div>
     <div class="inside">
-      ${local?`<section class="dictation">
-        <button id="dictate" class="secondary" type="button">${Native?'Диктовать сразу':'Открыть клавиатуру'}</button>
-        <small id="dictateHelp">${Native?'Речь распознаёт браузер. Он может передавать её службе диктовки устройства.':'Нажмите микрофон на клавиатуре и продиктуйте поручение.'}</small>
-      </section>`:''}
-      <form method="dialog"><label>Текст поручения<textarea name="text" required maxlength="800" rows="3" placeholder="Например, паспорт по заказу 00123 завтра к 15:30"></textarea></label>
-        <small>${local&&Native?hint:'Перед созданием вы сможете проверить номер и срок.'}</small>
-        <footer><button class="primary" id="parseVoice">Разобрать текст</button></footer>
-      </form>
-      <p role="status" id="voiceStatus"></p>
+      <div id="meter" hidden>
+        <div class="voiceTime"><i></i><strong id="elapsed">00:00</strong> / 01:00</div>
+        <div id="wave" hidden aria-hidden="true">${'<i></i>'.repeat(48)}</div>
+      </div>
+      <div id="processing" hidden aria-hidden="true">${'<i></i>'.repeat(7)}</div>
+      <p role="status" aria-live="polite" id="voiceStatus"></p>
       <p role="alert" id="voiceError"></p>
-      <button id="stopModel" type="button" class="secondary" hidden>Остановить распознавание</button>
-      ${local?`<section class="audioEntry">
-        <h3>Запись или файл</h3>
-        <div class="voiceFiles">
-          <button type="button" id="record" class="secondary">Записать аудио</button>
+      <button id="stopModel" type="button" class="secondary" hidden>Отменить обработку</button>
+      <audio controls hidden preload="metadata"></audio>
+      <section id="speechOptions" hidden>
+        <small>${cloud?'При отправке аудио получит Groq.':'Аудио останется на устройстве. Первая загрузка Whisper — около 54 МБ.'} Текст разберёт сервер. Вы проверите поручение перед созданием.</small>
+        <div class="voiceButtons">
+          <button id="discard">Отмена</button>
+          <button id="stopTake" class="secondary" aria-label="Остановить и прослушать" title="Остановить и прослушать"><span></span></button>
+          <button id="again" class="secondary">Заново</button>
+          <button id="sendVoice" class="primary">Отправить<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 4l18 8-18 8 3-8zM6 12h15"/></svg></button>
+        </div>
+        <div id="cloudSpeech" hidden><button id="download">Распознать на устройстве · 54 МБ</button></div>
+      </section>
+      <details id="manual"><summary>${local?'Файл, диктовка или текст':'Ввести текст вручную'}</summary>
+        ${local?`<div class="voiceFiles">
+          <button type="button" id="record" class="secondary">Записать снова</button>
           <button type="button" id="pickFile" class="secondary">Выбрать файл</button>
           <input id="recordFile" type="file" hidden aria-label="Аудиофайл" accept="audio/*,.ogg,.webm,.m4a,.mp4">
         </div><small>До 60 секунд и 4 МБ</small>
-      </section>`:''}
-      <audio controls hidden preload="metadata"></audio>
-      <section id="speechOptions" hidden>
-        <div id="cloudSpeech" hidden>
-          <button class="secondary" id="transcribe">Распознать через Groq</button>
-          <small>Запись будет передана в Groq для распознавания.</small>
-        </div>
-        <div id="offline">
-          <button class="secondary" id="download">Распознать на устройстве</button>
-          <small>При первом запуске загрузится около 54 МБ. Запись останется на устройстве.</small>
-        </div>
-      </section>
-      ${lead&&!cloud?'<small id="cloudHint">Чтобы включить автоматическую расшифровку в Telegram, добавьте ключ Groq в разделе «Профиль» → «Сотрудники».</small>':''}
+        <button id="dictate" class="secondary" type="button">${Native?'Диктовать сразу':'Открыть клавиатуру'}</button>
+        <small id="dictateHelp">${Native?'Браузер может передавать речь службе диктовки устройства.':hint}</small>`:''}
+        <form><label>Текст поручения<textarea name="text" required maxlength="800" rows="3" placeholder="Подготовь паспорт для ООО «Вектор» по заказу 00123 завтра к 15:30"></textarea></label>
+          <footer><button class="primary" id="parseVoice">Разобрать текст</button></footer>
+        </form>
+      </details>
     </div>`
   document.body.append(dialog)
   const $=selector=>dialog.querySelector(selector)
   const status=$('#voiceStatus'),error=$('#voiceError'),audio=$('audio'),text=$('textarea')
-  let blob,url,stream,recorder,timer,worker,watchdog,version,busy=false
-  let cancelModel,dictation
-  $('#cloudSpeech').hidden=!cloud
-  const enabled=()=>{
-    for(const button of dialog.querySelectorAll('button:not(#voiceClose),input'))button.disabled=busy
-    if(cancelModel)$('#stopModel').disabled=false
-    text.readOnly=busy
-    if(!local&&version===undefined)$('#parseVoice').disabled=true
+  const manual=$('#manual')
+  let blob,url,take,job,version,dictation,closed=false
+  let phase
+  function display(state,message){
+    phase=state
+    const live=state==='live',ready=state==='ready',processing=state==='processing'
+    $('#meter').hidden=!live
+    $('#processing').hidden=$('#stopModel').hidden=!processing
+    $('#speechOptions').hidden=!live&&!ready
+    $('#stopTake').hidden=!live
+    $('#again').hidden=!ready||!local
+    $('#cloudSpeech').hidden=!cloud||!ready
+    $('#sendVoice').disabled=state==='stopping'
+    audio.hidden=!ready
+    manual.hidden=processing||state==='stopping'||(!local&&!version)
+    if(processing||live)manual.open=false
+    status.textContent=message
+    error.textContent=''
   }
-  async function run(work){
-    if(busy)return
-    busy=true
-    enabled()
-    status.textContent=error.textContent=''
-    try{await work()}
-    catch(e){
-      error.textContent=e.message
-      status.textContent=''
-      if(e.status===409&&dialog.open)refresh().catch(()=>{})
-    }finally{
-      busy=false
-      enabled()
-    }
+  function idle(message=''){
+    display(blob?'ready':'manual',message)
+    manual.open=manual.open||!blob||!!text.value
   }
-  function stop(){
-    clearInterval(timer)
-    if(recorder?.state==='recording')recorder.stop()
-    stream?.getTracks().forEach(track=>track.stop())
+  function problem(e){
+    idle()
+    error.textContent=e.message
+    if(e.status===409)refresh?.().catch(()=>{})
   }
-  const stopWhenHidden=()=>{if(document.hidden){stop();try{dictation?.stop()}catch{}}}
-  document.addEventListener('visibilitychange',stopWhenHidden)
-  dialog.onclose=()=>{
-    document.removeEventListener('visibilitychange',stopWhenHidden)
-    stop()
-    clearTimeout(watchdog)
-    cancelModel?.()
-    try{dictation?.abort()}catch{}
-    worker?.terminate()
+  function forget(){
     audio.pause()
+    audio.removeAttribute?.('src')
     if(url)URL.revokeObjectURL(url)
+    blob=url=null
+  }
+  function cancel(){
+    job?.abort()
+    job=null
+    idle('Обработка отменена.')
+  }
+  function cleanup(){
+    if(closed)return
+    closed=true
+    document.removeEventListener('visibilitychange',hide)
+    globalThis.removeEventListener?.('pagehide',leave)
+    take?.dispose()
+    job?.abort()
+    forget()
     dialog.remove()
   }
-  $('#voiceClose').onclick=()=>dialog.close()
+  function leave(){dialog.close();cleanup()}
+  function hide(){
+    if(!document.hidden)return
+    audio.pause()
+    if(take){
+      if(phase==='waiting'){
+        take.dispose()
+        take=null
+        idle('Запись прервана. Нажмите «Записать снова».')
+      }else take.pause()
+    }
+    if(job)cancel()
+  }
+  document.addEventListener('visibilitychange',hide)
+  globalThis.addEventListener?.('pagehide',leave)
+  dialog.onclose=cleanup
+  $('#voiceClose').onclick=$('#discard').onclick=leave
+  $('#stopModel').onclick=cancel
   dialog.showModal()
 
   function attach(file){
-    if(!dialog.open)return
-    audio.pause()
-    if(url)URL.revokeObjectURL(url)
-    audio.hidden=$('#speechOptions').hidden=true
-    blob=null
     if(!file?.size)throw Error('Пустая запись. Запишите ещё раз или введите текст.')
     if(file.size>maxBytes)throw Error('Запись больше 4 МБ. Выберите файл поменьше.')
+    forget()
     blob=file
     url=URL.createObjectURL(blob)
     audio.src=url
-    audio.hidden=$('#speechOptions').hidden=false
-    status.textContent=cloud?'Выберите способ распознавания.':'Запись готова. Нажмите «Распознать на устройстве».'
+    idle('Запись готова. Можно прослушать её перед отправкой.')
   }
-
-  async function record(){
-    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Запись в браузере недоступна. Выберите файл или введите текст.')
-    audio.pause()
-    try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
-    catch{throw Error('Нет доступа к микрофону. Разрешите запись или выберите файл.')}
-    if(!dialog.open||document.hidden){stop();return}
-    const button=$('#record')
-    try{
-      const mimeType=formats.find(type=>MediaRecorder.isTypeSupported(type))
-      recorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),audioBitsPerSecond:64000})
-      const chunks=[]
-      let size=0
-      const result=new Promise((resolve,reject)=>{
-        recorder.ondataavailable=({data})=>{
-          chunks.push(data)
-          size+=data.size
-          if(size>maxBytes)stop()
-        }
-        recorder.onerror=()=>reject(Error('Не удалось записать аудио. Выберите файл или введите текст.'))
-        recorder.onstop=()=>resolve(new Blob(chunks,{type:recorder.mimeType||chunks[0]?.type||mimeType}))
-      })
-      recorder.start(500)
-      button.disabled=false
-      button.textContent='Остановить запись'
-      button.className='red'
-      const start=Date.now()
-      const tick=()=>{
-        const seconds=Math.floor((Date.now()-start)/1000)
-        status.textContent='Идёт запись · '+seconds+' из 60 с'
-        if(seconds>=maxSeconds)stop()
+  function record(){
+    if(take||job)return
+    forget()
+    manual.open=false
+    display('waiting','Разрешите доступ к микрофону…')
+    $('#wave').hidden=true
+    for(const bar of $('#wave').children||[])bar.style.height='4%'
+    take=capture({
+      wave:$('#wave'),clock:$('#elapsed'),limit:maxBytes,
+      started(){display('live','Идёт запись · Назовите действие, компанию, номер и срок.')},
+      failed(e){take=null;problem(e)},
+      ready(file,send){
+        take=null
+        if(!dialog.open)return
+        try{attach(file);if(send)recognize(cloud)}catch(e){problem(e)}
       }
-      tick()
-      timer=setInterval(tick,200)
-      attach(await result)
-    }catch(e){
-      throw e instanceof DOMException||e instanceof TypeError?Error('Запись не поддерживается. Выберите аудиофайл.'):e
-    }finally{
-      stop()
-      button.className='secondary'
-      button.textContent='Записать аудио'
+    })
+    take.start()
+  }
+  function finish(send){
+    if(!take)return
+    display('stopping','Завершаем запись…')
+    take.stop(send)
+  }
+  manual.ontoggle=()=>{
+    if(!manual.open||!take)return
+    if(phase==='live')finish(false)
+    else if(phase==='waiting'){
+      take.dispose()
+      take=null
+      idle()
+    }
+  }
+  async function run(work,processing=true){
+    if(job||take||!dialog.open)return
+    audio.pause()
+    const controller=job=new AbortController()
+    if(processing)display('processing','Готовим запись…')
+    else{
+      error.textContent=''
+      for(const button of dialog.querySelectorAll('button:not(#voiceClose):not(#dictate),input'))button.disabled=true
+      text.readOnly=true
+    }
+    try{await work(controller.signal)}
+    catch(e){if(!controller.signal.aborted&&dialog.open)problem(e)}
+    finally{
+      if(job===controller)job=null
+      if(!processing){
+        for(const button of dialog.querySelectorAll('button,input'))button.disabled=false
+        text.readOnly=false
+      }
     }
   }
   function keyboard(){
@@ -190,7 +219,7 @@ export function openVoice({request,refresh,create,local=false,cloud=false,lead=f
     status.textContent='Нажмите микрофон на клавиатуре и продиктуйте поручение.'
   }
 
-  async function dictate(){
+  async function dictate(signal){
     const button=$('#dictate')
     const existing=text.value.trim()
     audio.pause()
@@ -208,6 +237,12 @@ export function openVoice({request,refresh,create,local=false,cloud=false,lead=f
       }
       speech.onerror=e=>fail(Error(e.error||'unknown'))
       speech.onend=()=>done()
+      signal.addEventListener('abort',()=>{
+        clearTimeout(finish)
+        clearTimeout(timeout)
+        try{speech.abort()}catch{}
+        fail(Error('cancelled'))
+      },{once:true})
       speech.start()
       button.disabled=false
       button.textContent='Остановить диктовку'
@@ -216,10 +251,11 @@ export function openVoice({request,refresh,create,local=false,cloud=false,lead=f
       finish=setTimeout(()=>{try{speech.stop()}catch{fail(Error('timeout'))}},maxSeconds*1000)
       timeout=setTimeout(()=>fail(Error('timeout')),65000)
       await ended
+      if(signal.aborted)return
       if(text.value.trim()===existing)throw Error('no-speech')
       status.textContent='Проверьте текст и нажмите «Разобрать текст».'
     }catch(e){
-      if(!dialog.open)return
+      if(!dialog.open||signal.aborted)return
       const reason=e.message==='no-speech'?'Не расслышал фразу.':e.message==='not-allowed'?'Браузер не разрешил диктовку.':'В этом окне недоступна диктовка браузера.'
       if(e.message!=='no-speech'){
         button.onclick=keyboard
@@ -238,97 +274,90 @@ export function openVoice({request,refresh,create,local=false,cloud=false,lead=f
       button.className='secondary'
     }
   }
-  if(local){
-    $('#dictate').onclick=Native?()=>dictation?dictation.stop():run(dictate):keyboard
-    $('#pickFile').onclick=()=>$('#recordFile').click()
-    $('#record').onclick=()=>recorder?.state==='recording'?stop():run(record)
-    $('#recordFile').onchange=e=>{
-      const file=e.target.files[0]
-      e.target.value=''
-      if(file)run(()=>attach(file))
-    }
-  }else run(async()=>{
-    status.textContent='Получаем голосовое сообщение…'
-    const pending=await request('/api/voice/pending')
-    if(!dialog.open)return
-    version=pending.version
-    const file=await request('/api/voice/audio',undefined,version)
-    attach(file)
-  })
-
-  function transcript(value){
-    const words=value?.trim()
-    if(!words)throw Error('Не удалось разобрать речь. Введите текст вручную.')
-    text.value=words.slice(0,800)
-    text.scrollIntoView?.({block:'center',behavior:'smooth'})
-    status.textContent=words.length>800?'Сохранены первые 800 символов. Проверьте текст.':'Готово. Проверьте номер и срок.'
+  async function parse(signal){
+    const raw=text.value.trim()
+    if(!raw)throw Error('Введите текст поручения.')
+    status.textContent='Выделяем действие, компанию и срок…'
+    const fields=await request('/api/voice/parse',{text:raw,version},undefined,signal)
+    if(signal.aborted||!dialog.open)return
+    const recording=blob
+    leave()
+    create(fields,version,raw,recording)
   }
-  function recognize(handler){
-    if(text.value.trim()&&!confirm('Заменить введённый текст результатом распознавания?'))return
-    audio.pause()
-    run(handler)
-  }
-  if(cloud)$('#transcribe').onclick=()=>recognize(async()=>{
-    status.textContent='Распознаём на сервере…'
-    try{
-      const type=blob.type.split(';')[0]
-      const ext=blob.name?.split('.').pop().toLowerCase()
-      const mime=type.startsWith('audio/')?type:'audio/'+ext
-      const payload=local?{audio:await base64(blob),mime}:{version}
-      if(!dialog.open)return
-      transcript((await request('/api/voice/transcribe',payload)).text)
-    }catch(e){
-      if(e.status===503)$('#cloudSpeech').hidden=true
-      throw e
-    }
-  })
-  $('#download').onclick=()=>recognize(async()=>{
-    status.textContent='Подготовка записи…'
+  async function offline(signal){
     const samples=await mono(blob)
-    if(!dialog.open)return
+    if(signal.aborted)return
     if(typeof Worker==='undefined'||typeof WebAssembly==='undefined')throw Error(errors.wasm)
     status.textContent='Подключаем модуль распознавания…'
+    let worker,watchdog
     try{
-      const value=await new Promise((resolve,reject)=>{
+      return await new Promise((resolve,reject)=>{
         const failure=code=>reject(Error(errors[code]||errors.recognition))
         try{worker=new Worker(new URL('./speech-worker.js',import.meta.url),{type:'module'})}
         catch{return failure('worker')}
-        cancelModel=()=>resolve(null)
-        $('#stopModel').hidden=false
-        $('#stopModel').disabled=false
-        $('#stopModel').onclick=cancelModel
+        signal.addEventListener('abort',()=>resolve(null),{once:true})
         watchdog=setTimeout(()=>failure('timeout'),180000)
-        worker.onerror=()=>failure('worker')
-        worker.onmessageerror=()=>failure('worker')
+        worker.onerror=worker.onmessageerror=()=>failure('worker')
         worker.onmessage=({data})=>{
+          if(signal.aborted)return
           if(data.error)failure(data.error)
-          else if(data.stage==='model')status.textContent='Загружаем модель. При первом запуске понадобится около 54 МБ.'
+          else if(data.stage==='model')status.textContent='Загружаем модель · около 54 МБ при первом запуске'
           else if(data.stage==='recognition')status.textContent='Распознаём запись на этом устройстве…'
           else if(data.mb)status.textContent='Загружаем модель · '+data.mb+' МБ'
           else if('text' in data)data.text?.trim()?resolve(data.text):failure('empty')
         }
         worker.postMessage(samples,[samples.buffer])
       })
-      if(value===null){status.textContent='Распознавание остановлено. Запись сохранена в этом окне.';return}
-      transcript(value)
     }finally{
       clearTimeout(watchdog)
       worker?.terminate()
-      worker=cancelModel=null
-      $('#stopModel').hidden=true
-      $('#stopModel').onclick=null
     }
-  })
-  $('form').onsubmit=e=>{
-    e.preventDefault()
-    if(!local&&version===undefined)return
-    run(async()=>{
-      if(!text.value.trim())throw Error('Введите текст поручения.')
-      status.textContent='Проверяем данные…'
-      const fields=await request('/api/voice/parse',{text:text.value.trim(),version})
-      if(!dialog.open)return
-      dialog.close()
-      create(fields,version)
+  }
+  async function provider(signal){
+    const type=blob.type.split(';')[0]
+    const ext=blob.name?.split('.').pop().toLowerCase()
+    const mime=type.startsWith('audio/')?type:'audio/'+ext
+    const payload=local?{audio:await base64(blob),mime}:{version}
+    if(signal.aborted)return
+    status.textContent='Отправляем запись в Groq для распознавания…'
+    return (await request('/api/voice/transcribe',payload,undefined,signal)).text
+  }
+  function recognize(remote){
+    if(!blob||job)return
+    if(text.value.trim()&&!confirm('Заменить введённый текст результатом распознавания?'))return
+    run(async signal=>{
+      if(audio.duration>maxSeconds+0.5&&Number.isFinite(audio.duration))throw Error('Выберите запись до одной минуты.')
+      const words=await (remote?provider:offline)(signal)
+      if(signal.aborted||!dialog.open)return
+      if(!words?.trim())throw Error(errors.empty)
+      text.value=words.trim().slice(0,800)
+      if(words.trim().length>800)throw Error('Сохранены первые 800 символов. Проверьте текст.')
+      await parse(signal)
     })
   }
+  $('#sendVoice').onclick=()=>take?finish(true):recognize(cloud)
+  $('#stopTake').onclick=()=>finish(false)
+  $('#download').onclick=()=>recognize(false)
+  $('form').onsubmit=e=>{
+    e.preventDefault()
+    if(local||version)run(parse)
+  }
+  if(local){
+    $('#dictate').onclick=Native?()=>dictation?dictation.stop():run(dictate,false):keyboard
+    $('#pickFile').onclick=()=>$('#recordFile').click()
+    $('#again').onclick=$('#record').onclick=record
+    $('#recordFile').onchange=e=>{
+      const file=e.target.files[0]
+      e.target.value=''
+      if(file)try{attach(file)}catch(e){problem(e)}
+    }
+    record()
+  }else run(async signal=>{
+    status.textContent='Получаем голосовое сообщение…'
+    const pending=await request('/api/voice/pending',undefined,undefined,signal)
+    if(signal.aborted||!dialog.open)return
+    version=pending.version
+    const file=await request('/api/voice/audio',undefined,version,signal)
+    if(!signal.aborted&&dialog.open)attach(file)
+  })
 }

@@ -86,8 +86,8 @@ export async function voiceApi(env,me,path,b){
   if(b.version)await currentVoice(env,me,b.version)
   if(path==='parse'){
     requireThat(typeof b.text==='string'&&b.text.trim()&&b.text.length<=800,'Введите до 800 символов.')
-    const {category,number,due,note}=parseFields(env,{},b.text)
-    return {category,number,due,note}
+    const {category,number,due,note,action,company,date,clock}=parseFields(env,{},b.text)
+    return {category,number,due,note,action,company,date,clock}
   }
   let audio,mime
   if(b.version){

@@ -243,3 +243,41 @@ test('concurrent registrations cannot claim the same surname',async t=>{
   const results=await Promise.all(['Ёлкин Антон','ЕЛКИН Пётр'].map(attempt))
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
 })
+
+test('company boundaries, spoken hours, quoted names and missing fields',()=>{
+  const now=Date.parse('2026-03-08T05:00:00Z')
+  const parse=s=>parseFields({},{},s,now)
+  for(const [input,company,action,number,time] of [
+    ['Подготовь паспорт для ООО „Вектор“ по заказу 00123 завтра к 15:30','ООО «Вектор»','Подготовь паспорт','00123','15:30'],
+    ['Сделай копию УПД на компанию ООО Ромашка к 15 часам по счёту номер 123-42','ООО Ромашка','Сделай копию УПД','123-42','15:00'],
+    ['Заказ 232 для ООО Восток, нужно отправить паспорт к 15.30','ООО Восток','нужно отправить паспорт','232','15:30'],
+    ['Подготовь для компании ПромСнаб коммерческое предложение по заказу 123 завтра к 16','ПромСнаб','Подготовь коммерческое предложение','123','16:00'],
+    ['Паспорт для ИП Петров Иван к 17 без номера','ИП Петров Иван','Паспорт','Без номера','17:00'],
+    ['Отправь договор на компанию АО "Север-Юг" № АБ-003 завтра к 12','АО «Север-Юг»','Отправь договор','АБ-003','12:00'],
+    ['УПД для ПАО «Ёлка 21» номер 002 к 14','ПАО «Ёлка 21»','УПД','002','14:00']
+  ]){
+    const d=parse(input)
+    assert.deepEqual([d.company,d.action,d.number,localDue({},d.due).slice(13,18)],[company,action,number,time],input)
+  }
+  const partial=parse('Паспорт завтра, примечание: проверить печать')
+  assert.equal(partial.action,'Паспорт')
+  assert.equal(partial.note,'проверить печать')
+  assert.equal(partial.company,undefined)
+  assert.equal(partial.number,undefined)
+  assert.equal(partial.due,undefined)
+})
+test('parse never mutates queue, explicit create saves corrected values and rejects invalid sizes',async t=>{
+  const {call,auth}=await fixture(t)
+  const {m}=await auth()
+  const fields=await call('voice/parse',{text:'Подготовь паспорт для ООО «Вектор» по заказу 003 завтра к 16'},m)
+  assert.equal((await call('state',undefined,m)).tasks.length,0)
+  for(const bad of [{company:'а'.repeat(161)},{action:'а'.repeat(241)},{company:9}])await call('action',{...job,...fields,...bad},m,400)
+  const action={...job,...fields,number:'004',action:'Выдать паспорт'}
+  await call('action',action,m)
+  await call('action',action,m,409)
+  const {tasks}=await call('state',undefined,m)
+  assert.equal(tasks.length,1)
+  assert.equal(tasks[0].company,'ООО «Вектор»')
+  assert.equal(tasks[0].action,'Выдать паспорт')
+  assert.equal(tasks[0].number,'004')
+})

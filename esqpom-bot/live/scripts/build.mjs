@@ -8,7 +8,7 @@ for(const name of await readdir('web')){
  if(!/^[a-z-]+\.(?:html|js|css)$/.test(name))throw Error('Unexpected public asset '+name)
  assets['/'+name]=await read(join('web',name))
 }
-for(const name of ['/index.html','/app.js','/tasks.js','/theme.js','/account.js','/style.css','/voice.js','/speech-worker.js'])if(!assets[name])throw Error('Missing '+name)
+for(const name of ['/index.html','/app.js','/tasks.js','/theme.js','/account.js','/style.css','/voice.js','/recorder.js','/review.js','/speech-worker.js'])if(!assets[name])throw Error('Missing '+name)
 let code=''
 for(const name of ['util','model','parse','speech','access','queue','bot','resources','router']){
  let text=await read('server/'+name+'.js')

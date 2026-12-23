@@ -33,13 +33,16 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     }).catch(()=>{})
   }
 
-  async function request(path,body,voiceVersion){
+  async function request(path,body,voiceVersion,signal){
     const auth=token
     const headers={}
     if(path==='/api/voice/audio'&&voiceVersion)headers['X-Voice-Version']=voiceVersion
     if(auth)headers.Authorization='Bearer '+auth
     if(body!==undefined)headers['Content-Type']='application/json'
     const controller=new AbortController()
+    const abort=()=>controller.abort()
+    if(signal?.aborted)abort()
+    else signal?.addEventListener("abort",abort,{once:true})
     const timer=setTimeout(()=>controller.abort(),path==='/api/voice/transcribe'?50000:30000)
     let response,result
     try{
@@ -50,6 +53,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
       throw Error('Нет ответа сервера. Проверьте соединение и обновите данные.')
     }finally{
       clearTimeout(timer)
+      signal?.removeEventListener("abort",abort)
       if(auth&&auth===token&&response?.status===401)reset()
     }
     if(auth!==token&&path!=='/api/logout')throw Error('Сеанс завершён. Войдите снова.')

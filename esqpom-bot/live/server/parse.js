@@ -21,16 +21,41 @@ export function localDue(env,ts){
   const d=new Date(ts+offset(env)*3600000)
   return d.toISOString().slice(0,10).split('-').reverse().join('.')+' в '+d.toISOString().slice(11,16)+' ('+zone(env)+')'
 }
+// Extract the organisation before interpreting dates and numbers inside its name.
+function splitCompany(text){
+  const prefix=/(?<![\p{L}\d])(?:(?:для|на|в)\s+)?(?:(компани[ияю])\s*[:—-]?\s*)?(?:(ООО|ПАО|АО|ИП)(?!\p{L})\s*)?(?:[«„“"]([^«»„“”"]{1,160})[»“”"]|(?=\p{L}))/iu
+  // Require a legal form, a company marker or explicit quotation marks.
+  const start=text.search(/(?<![\p{L}\d])(?:(?:для|на|в)\s+)?(?:компани[ияю](?!\p{L})|(?:ООО|ПАО|АО|ИП)(?!\p{L})|[«„“"])/iu)
+  if(start<0)return {rest:text}
+  const segment=text.slice(start)
+  const m=segment.match(prefix)
+  if(!m||m.index!==0||!(m[1]||m[2]||m[3]))return {rest:text}
+  const tail=segment.slice(m[0].length)
+  const name=m[3]||tail.split(/[,;.!?№#]|\s+(?=(?:по|номер\p{L}*|заказ\p{L}*|сч[её]т\p{L}*|документ\p{L}*|без номера|на|сегодня|завтра|послезавтра|в|до|к|через|утром|вечером|примечание|заметка|подготовь\p{L}*|отправь\p{L}*|сделай\p{L}*|коммерческ\p{L}* предложение|договор\p{L}*|спецификаци\p{L}*|паспорт|отгрузка|копия)(?!\p{L})|(?:\p{L}{0,5}-?)?\d)/iu)[0]
+  if(!name.trim()||/^(?:завтра|сегодня|послезавтра|по|номер|к|до|через)(?:\s|$)/iu.test(name))return {rest:text}
+  const company=[m[2]?.toUpperCase(),m[3]?'«'+name.trim()+'»':name.trim()].filter(Boolean).join(' ')
+  if(company.length>160)return {rest:text}
+  return {company,rest:text.slice(0,start)+' '+tail.slice(m[3]?0:name.length)}
+}
 export function parseFields(env,prev,raw,now=Date.now()){
   const data={...prev}
   const text=raw.trim()
   const step=prev.step
   if(step==='note'){data.note=text.slice(0,800);return data}
-  const normalized=spokenNumbers(text.toLowerCase().replace(/ё/g,'е').replace(/\bno\.?\s*/g,'№'))
-  let s=normalized.replace(/(\d{1,2})\s+час(?:а|ов)?\s+(\d{1,2})\s*мин(?:ут[ыа]?)?/g,'$1:$2')
-  const cat=['паспорт','упд|у\s+п\s+д|универсальн[а-я]* передаточ','отгру|отправк|самовывоз','друго|прочему|прочее'].findIndex(p=>new RegExp(p).test(s))
+  let content=text
+  const initial=!step||step==='initial'
+  if(initial){
+    const note=content.match(/(?:^|\s)(?:примечание|заметка|комментарий)\s*[:—-]?\s+(.+)$/isu)
+    if(note){data.note=note[1].trim();content=content.slice(0,note.index)}
+    const {company,rest}=splitCompany(content)
+    if(company)data.company=company
+    content=rest
+  }
+  const normalized=spokenNumbers(content.toLowerCase().replace(/ё/g,'е').replace(/\bno\.?\s*/g,'№'))
+  let s=normalized.replace(/(\d{1,2})\s+час(?:ам|а|ов)?\s+(\d{1,2})\s*мин(?:ут[ыа]?)?/g,'$1:$2')
+  s=s.replace(/(?<![а-я])((?:в|к|до)\s+)(\d{1,2})\.(\d{2})(?![\d.])/gu,'$1$2:$3')
+  const cat=['паспорт','упд|у\\s+п\\s+д|универсальн[а-я]* передаточ','отгру|отправк|самовывоз','друго|прочему|прочее'].findIndex(p=>new RegExp(p).test(s))
   if(cat>=0)data.category=categories[cat]
-  if(!prev.note&&text.length>0&&(!step||step==='initial'))data.note=text.slice(0,800)
   const base=new Date(now+offset(env)*3600000)
   const start=Date.UTC(base.getUTCFullYear(),base.getUTCMonth(),base.getUTCDate())-offset(env)*3600000
   let date,clock,relative
@@ -52,7 +77,7 @@ export function parseFields(env,prev,raw,now=Date.now()){
   })
   const hourWords={часу:1,двум:2,трем:3,четырем:4,пяти:5,шести:6,семи:7,восьми:8,девяти:9,десяти:10,одиннадцати:11,двенадцати:12,пятнадцати:15,шестнадцати:16,семнадцати:17,восемнадцати:18}
   s=s.replace(/(?:^|\s)(к|до|в)\s+([а-я]+)/g,(all,prep,n)=>Object.hasOwn(hourWords,n)?' '+prep+' '+hourWords[n]:all)
-  s=s.replace(/(?<![а-я0-9])(?:(?:в|до|на|к)\s*)?(\d{1,2}):(\d{2})(?!\d)|(?<![а-я0-9])(?:в|до|на|к)\s*(\d{1,2})(?![\d:])(?:\s*час(?:а|ов)?)?/u,(all,h,m,a)=>{
+  s=s.replace(/(?<![а-я0-9])(?:(?:в|до|на|к)\s*)?(\d{1,2}):(\d{2})(?!\d)|(?<![а-я0-9])(?:в|до|на|к)\s*(\d{1,2})(?![\d:])(?:\s*час(?:ам|а|ов)?)?/u,(all,h,m,a)=>{
     let hr=Number(h??a)
     if(hr<12&&/вечер|дня/.test(s))hr+=12
     clock=hr<=23&&Number(m||0)<60?(hr*60+Number(m||0))*60000:NaN
@@ -80,15 +105,32 @@ export function parseFields(env,prev,raw,now=Date.now()){
     if(n&&n.length<=40)data.number=n.toUpperCase()
     else if(step==='number'&&!n&&s.trim()&&s.trim().length<=40&&!/\s/.test(s.trim()))data.number=text.slice(0,40)
   }
+  if(initial){
+    let action=s
+      .replace(/(?:утром|к утру|в полдень|вечером|к вечеру|до конца дня|без номера|нет номера)/gu,' ')
+    if(data.number&&data.number!=='Без номера'){
+      const token=data.number.toLowerCase().replaceAll('-','\\-')
+      action=action.replace(new RegExp('(?<![а-яa-z0-9])(?:по\\s+)?(?:(?:заказ[ау]?|счет[ау]?|документ[ау]?|заявк[аеу]|накладн[а-я]*)\\s*)?(?:номер(?:у|ом|а)?\\s*)?[:№#-]*\\s*'+token+'(?![а-яa-z0-9])','i'),' ')
+    }
+    // Restore original case and spelling for surviving words.
+    const original=content.match(/[\p{L}\d]+/gu)||[]
+    const spellings=new Map(original.map(word=>[word.toLowerCase().replace(/ё/g,'е'),word]))
+    action=action.replace(/[\p{L}\d]+/gu,w=>spellings.get(w)||w)
+      .replace(/\s+/gu,' ').replace(/^[\s,.:;—-]+|[\s,.:;—-]+$/gu,'').replace(/\s+([,.;])/g,'$1')
+    if(action){
+      data.action=action.slice(0,240)
+      if(action.length>240)data.note=[action.slice(240),data.note].filter(Boolean).join('\n').slice(0,800)
+    }
+  }
   return data
 }
 export function nextStep(data,now=Date.now()){
   if(!categories.includes(data.category))return 'category'
   if(!data.number)return 'number'
   if(!data.due||data.due<=now)return 'due'
-  if(data.category==='Другое'&&(!data.note||data.note.toLowerCase()==='другое'))return 'note'
+  if(data.category==='Другое'&&(!data.action||data.action.toLowerCase()==='другое')&&(!data.note||data.note.toLowerCase()==='другое'))return 'note'
   return 'confirm'
 }
 export function describe(env,d){
-  return [d.category+' № '+d.number,localDue(env,d.due),d.note].filter(Boolean).join('\n')
+  return [d.category+' № '+d.number,d.action,d.company,localDue(env,d.due),d.note].filter(Boolean).join('\n')
 }

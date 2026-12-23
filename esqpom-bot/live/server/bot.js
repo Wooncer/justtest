@@ -39,8 +39,8 @@ async function answer(env,me,message){
   if([yes.toLowerCase(),'да','добавить','подтвердить'].includes(cmd)){
     if(!row||prior.step!=='confirm')return row?prompt(env,prior):['Нет готового черновика. '+hint,remove]
     if(prior.due>Date.now()){
-      const {category,number,note,due}=prior
-      await mutate(env,me,{type:'create',category,number,note,due},{origin:'telegram:'+row.version,version:row.version})
+      const {category,number,note,due,action,company}=prior
+      await mutate(env,me,{type:'create',category,number,note,due,action,company},{origin:'telegram:'+row.version,version:row.version})
       return ['В очереди — '+category+' № '+number+'\nСрок — '+localDue(env,due)+'.',remove]
     }
     prior.step='due'
