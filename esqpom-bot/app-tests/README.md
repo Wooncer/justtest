@@ -1,10 +1,10 @@
-# Локальная проверка
+# Локальная проверка прежней демоверсии
 
 Запуск из папки `esqpom-bot` в Node.js 24.
 
 ```sh
 node --test --test-isolation=none app-tests/*.test.mjs
-python3 -m http.server 8049 --bind 127.0.0.1 --directory app
+python3 -m http.server 8049 --bind 127.0.0.1 --directory demo
 ```
 
 Во втором терминале с Python, Playwright и Chromium выполните `python3 app-tests/check.py`. Переменная PORT задаёт порт localhost, SHOTS задаёт каталог снимков (по умолчанию системный временный каталог). SDK Telegram подменяется заглушкой.

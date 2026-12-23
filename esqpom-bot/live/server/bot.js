@@ -1,4 +1,5 @@
-import {first,run,changed,requireThat,random,Problem,zone,limit} from './util.js'
+import {zone} from './time.js'
+import {first,run,changed,requireThat,random,Problem,limit} from './util.js'
 import {parseFields,nextStep,localDue,describe} from './parse.js'
 import {telegram,getAudio,recognize,speechConfig} from './speech.js'
 import {attach} from './access.js'

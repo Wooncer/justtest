@@ -1,5 +1,5 @@
 import {categories} from './model.js'
-import {offset,zone} from './util.js'
+import {offset,zone} from './time.js'
 const dayMs=86400000
 const digits='ноль нуль один одна два две три четыре пять шесть семь восемь девять'.split(' ')
 const values=[0,0,1,1,2,2,3,4,5,6,7,8,9]

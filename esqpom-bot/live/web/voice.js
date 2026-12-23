@@ -38,7 +38,7 @@ const errors={
   empty:'Не удалось разобрать слова. Попробуйте ещё раз или используйте диктовку клавиатуры.'
 }
 
-export function openVoice({request,refresh,create,local=false,cloud=false}){
+export function openVoice({request,refresh,create,local=false,cloud=false,localOnly=false}){
   if(document.getElementById('voiceDialog'))return
   const Native=globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition
   const dialog=document.createElement('dialog')
@@ -57,7 +57,7 @@ export function openVoice({request,refresh,create,local=false,cloud=false}){
       <button id="stopModel" type="button" class="secondary" hidden>Отменить обработку</button>
       <audio controls hidden preload="metadata"></audio>
       <section id="speechOptions" hidden>
-        <small>${cloud?'При отправке аудио получит Groq.':'Аудио останется на устройстве. Первая загрузка Whisper — около 54 МБ.'} Текст разберёт сервер. Вы проверите поручение перед созданием.</small>
+        <small>${cloud?'При отправке аудио получит Groq.':'Аудио останется на устройстве. Первая загрузка Whisper — около 54 МБ.'} ${localOnly?'Текст разберёт устройство.':'Текст разберёт сервер.'} Вы проверите поручение перед созданием.</small>
         <div class="voiceButtons">
           <button id="discard">Отмена</button>
           <button id="stopTake" class="secondary" aria-label="Остановить и прослушать" title="Остановить и прослушать"><span></span></button>
@@ -293,7 +293,7 @@ export function openVoice({request,refresh,create,local=false,cloud=false}){
     try{
       return await new Promise((resolve,reject)=>{
         const failure=code=>reject(Error(errors[code]||errors.recognition))
-        try{worker=new Worker(new URL('./speech-worker.js',import.meta.url),{type:'module'})}
+        try{worker=new Worker(new URL('./speech-worker.js',import.meta.url),{type:'module',name:localOnly?'local-demo':'whisper'})}
         catch{return failure('worker')}
         signal.addEventListener('abort',()=>resolve(null),{once:true})
         watchdog=setTimeout(()=>failure('timeout'),180000)

@@ -1,3 +1,5 @@
+import {apiOrigin} from './deployment.js'
+const speechRoot=new URL('/speech-assets/',apiOrigin||self.location.href).href
 // Expose only coarse progress and text. Audio never enters a network request.
 const cdn='https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/'
 const version='5332fcc35e32a33b86612b9a57a89be7906102b1'
@@ -6,10 +8,11 @@ self.onmessage=async({data})=>{
   try{
     self.postMessage({stage})
     let lib,base
-    try{
-      lib=await import('./speech-assets/transformers.min.js')
-      base=new URL('./speech-assets/',self.location.href).href
-    }catch{
+    if(self.name!=='local-demo')try{
+      lib=await import(speechRoot+'transformers.min.js')
+      base=speechRoot
+    }catch{}
+    if(!lib){
       lib=await import(cdn+'transformers.min.js')
       base=cdn
     }
@@ -17,8 +20,8 @@ self.onmessage=async({data})=>{
     // Private WebViews may expose CacheStorage but refuse caches.open().
     // Let the browser use its HTTP cache instead.
     env.useBrowserCache=false
-    env.allowLocalModels=true
-    env.localModelPath=new URL('./speech-assets/',self.location.href).href
+    env.allowLocalModels=base===speechRoot
+    env.localModelPath=speechRoot
     env.allowRemoteModels=true
     env.backends.onnx.wasm.numThreads=1
     env.backends.onnx.wasm.wasmPaths=base

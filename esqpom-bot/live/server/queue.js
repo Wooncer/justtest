@@ -1,5 +1,6 @@
+import {zone} from './time.js'
 import {apply,visible} from './model.js'
-import {first,statement,requireThat,changed,fail,stale,random,zone,denied} from './util.js'
+import {first,statement,requireThat,changed,fail,stale,random,denied} from './util.js'
 import {userView} from './access.js'
 
 async function snapshot(db,me){

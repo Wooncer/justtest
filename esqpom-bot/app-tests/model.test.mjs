@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {seed,apply,visible,overdue} from '../app/model.js'
+import {seed,apply,visible,overdue} from '../demo/model.js'
 const now=Date.now(), original=seed(now)
 function act(s,u,type,i,extra={}){
   const {id,rev}=s.tasks[i]

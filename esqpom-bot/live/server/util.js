@@ -26,8 +26,6 @@ export const run=(db,...args)=>statement(db,...args).run()
 export const rows=async(db,...args)=>(await statement(db,...args).all()).results
 export const changed=result=>result.meta.changes>0
 export const botName=env=>env.BOT_NAME||'Esqpom_bot'
-export const offset=env=>Number(env.BRANCH_UTC??3)
-export const zone=env=>'UTC'+(offset(env)>=0?'+':'')+offset(env)
 export const denied='Войдите в систему ещё раз.'
 export const noRights='Недостаточно прав.'
 export const stale='Очередь изменилась. Обновите её и повторите действие.'

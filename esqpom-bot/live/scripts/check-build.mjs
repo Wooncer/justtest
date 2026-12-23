@@ -11,6 +11,7 @@ async function call(path,b,auth){
 }
 assert.equal((await call('/api/config')).ready,false)
 assert.match(await call('/'),/Поручения/)
+assert.match(await call('/deployment.js'),/apiOrigin=''/)
 for(const f of ['style.css','theme.js','tasks.js','app.js','account.js','speech-worker.js','voice.js','recorder.js','review.js'])assert((await call('/'+f)).length>200)
 const {token}=await call('/api/setup',{key:setup,name:'Проверка Входа',password:random()})
 const {token:m}=await call('/api/register',{name:'Демо Менеджер',password:random()})

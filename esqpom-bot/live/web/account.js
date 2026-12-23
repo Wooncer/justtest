@@ -1,9 +1,11 @@
+import {apiOrigin} from './deployment.js'
 const $=q=>document.querySelector(q)
-const tokenKey='dispatcher.session'
+const tokenKey=apiOrigin?'dispatcher.justtest.esqpom.session':'dispatcher.session'
 let token='', setupKey=new URLSearchParams(location.hash.slice(1)).get('setup')
+if(setupKey!==null)history.replaceState(null,'',location.pathname+location.search)
+if(apiOrigin)setupKey=null
 export const setup=setupKey!==null
-if(setup)history.replaceState(null,'',location.pathname+location.search)
-else try{token=sessionStorage.getItem(tokenKey)||''}catch{}
+if(!setup)try{token=sessionStorage.getItem(tokenKey)||''}catch{}
 
 function session(value){
   token=value
@@ -34,6 +36,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
   }
 
   async function request(path,body,voiceVersion,signal){
+    if(!/^\/api\/[a-z]+(?:\/[a-z]+)?$/.test(path)||apiOrigin&&['/api/setup','/api/telegram'].includes(path))throw Error('Команда недоступна.')
     const auth=token
     const headers={}
     if(path==='/api/voice/audio'&&voiceVersion)headers['X-Voice-Version']=voiceVersion
@@ -46,11 +49,11 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     const timer=setTimeout(()=>controller.abort(),path==='/api/voice/transcribe'?50000:30000)
     let response,result
     try{
-      response=await fetch(path,{method:body===undefined?'GET':'POST',headers,
+      response=await fetch(apiOrigin+path,{credentials:apiOrigin?'omit':'same-origin',method:body===undefined?'GET':'POST',headers,
         body:JSON.stringify(body),keepalive:path==='/api/logout',cache:'no-store',redirect:'error',signal:controller.signal})
       result=response.ok&&path==='/api/voice/audio'?await response.blob():await response.json()
     }catch{
-      throw Error('Нет ответа сервера. Проверьте соединение и обновите данные.')
+      throw Error('Не удалось связаться с сервером поручений. Проверьте подключение и повторите попытку.')
     }finally{
       clearTimeout(timer)
       signal?.removeEventListener("abort",abort)
@@ -123,13 +126,24 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
       if(token)await refresh()
       else{
         config=await request('/api/config')
+        if(typeof config?.ready!=='boolean')throw Error('Сервер поручений недоступен.')
         if(config.ready)setupKey=null
         welcome()
       }
     }catch(error){
       if(entry.querySelector('form'))return
-      entry.innerHTML='<p role="alert"></p><button class="secondary">Повторить</button>'
-      entry.querySelector('p').textContent=error.message
+      if(apiOrigin&&!token){
+        entry.innerHTML=`<h2>Работа с поручениями</h2>
+          <p role="status">Общая очередь сейчас недоступна. Для неё требуется доступ к серверу филиала.</p>
+          <button class="secondary">Подключиться к общей очереди</button>
+          <section class="localPrompt">
+            <small>Локальная очередь. Другие сотрудники её не видят. Используйте вымышленные данные.</small>
+            <a class="primary" href="./local.html">Попробовать на этом устройстве</a>
+          </section>`
+      }else{
+        entry.innerHTML='<p role="alert"></p><button class="secondary">Повторить</button>'
+        entry.querySelector('p').textContent=error.message
+      }
       entry.querySelector('button').onclick=start
       if(token)entry.insertAdjacentHTML('beforeend','<button id="leave">Выйти</button>')
       if($('#leave'))$('#leave').onclick=logout

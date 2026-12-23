@@ -1,5 +1,6 @@
+import {zone} from './time.js'
 import {setSpeech,speechConfig} from './speech.js'
-import {random,digest,sameSecret,verifier,fail,requireThat,statement,first,run,rows,changed,botName,zone,denied,noRights,validRole,passwordRules,fullName,limit} from './util.js'
+import {random,digest,sameSecret,verifier,fail,requireThat,statement,first,run,rows,changed,botName,denied,noRights,validRole,passwordRules,fullName,limit} from './util.js'
 
 export async function config(env){
   const branch=await first(env.DB,'SELECT registered FROM branch WHERE singleton=1')

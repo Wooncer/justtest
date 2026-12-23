@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; worker-src 'self'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Демо · Диспетчер</title>
+<script src="./theme.js"></script>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./local-app.js"></script>
+</head>
+<body>
+<section id="access" aria-label="Доступ"><div id="entry">Загрузка…</div></section>
+<aside hidden>
+  <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#006072"/><path d="M8 10h15M8 17h9M8 24h5" stroke="white" stroke-width="3" stroke-linecap="round"/><path d="m18 23 4 4 8-11" fill="none" stroke="#FF6C0E" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Диспетчер</div>
+  <nav aria-label="Разделы"></nav>
+  <div class="bottom">
+    <button id="profile" title="Профиль" aria-haspopup="dialog"></button>
+  </div>
+</aside>
+<main hidden>
+      <section class="localBanner"><div><strong>Демо · Локальная очередь</strong>
+      <small>Другие сотрудники её не видят. Используйте вымышленные данные.</small></div>
+      <a class="localExit" href="./index.html">Ко входу</a></section>
+<header><div><h1></h1><span id="date"></span></div><div class="commands"><button id="refresh" title="Обновить" aria-label="Обновить"></button><button id="mic" aria-label="Записать голосовое поручение" title="Записать голосовое поручение" class="secondary"></button><button id="create" class="primary"></button></div></header>
+<button class="secondary" id="voice" hidden>Разобрать голосовое</button>
+<div id="stats"></div>
+<div class="tools"><div id="tabs"></div><div id="searchBox"><input type="search" id="search" placeholder="Поиск по поручениям" aria-label="Поиск по действию, компании, номеру, категории, заметке или автору"><button id="resetSearch" aria-label="Сбросить поиск" title="Сбросить поиск" hidden></button></div></div>
+<section id="queue" aria-label="Очередь"></section>
+</main>
+<dialog aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>
