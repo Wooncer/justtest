@@ -23,9 +23,36 @@ async function issue(env,user){
   requireThat(changed(res),denied,401)
   return {token}
 }
+// До перехода на фамилии в login лежало нормализованное полное имя.
+// Одно слово уже обозначает окончательный логин.
+function surnames(login){
+  if(!login.includes(' '))return [login]
+  const words=login.split(' '),first=words[0],last=words.at(-1)
+  const patronymic=/(?:ович|евич|ильич|овна|евна|ична)$/u
+  if(words.length===3){
+    if(patronymic.test(last))return [first]
+    if(patronymic.test(words[1]))return [last]
+  }
+  const ending=/(?:ов|ев|ын|ский|цкий|ская|цкая|ова|ева|ына|енко|чук|юк|дзе|швили|ых|их)$/u
+  if(ending.test(first)!==ending.test(last))return [ending.test(first)?first:last]
+  // Неясный порядок слов. После проверки пароля оставим один вариант.
+  return [first,last]
+}
+async function directory(db){
+  const people=await rows(db,'SELECT id,name,login FROM staff')
+  return people.map(u=>({...u,full:fullName(u.name).login,aliases:surnames(u.login)}))
+}
 async function add(env,b,role,mode){
-  const {name,login}=fullName(b.name)
+  const {name,login:full}=fullName(b.name)
+  const login=full.split(' ')[0]
+  requireThat(/\p{L}.*\p{L}/u.test(login),'Укажите фамилию первой.')
+  const conflict='Эта фамилия занята или регистрация закрыта.'
   passwordRules(b.password)
+  if(mode!=='setup'){
+    const people=await directory(env.DB)
+    requireThat(!people.some(u=>u.aliases.includes(login)||u.full===full),conflict,409)
+  }
+  // Ограничение UNIQUE на staff.login защищает от одновременных регистраций.
   const id=random(12),salt=random(16)
   const hash=await verifier(b.password,salt,env.PASSWORD_PEPPER)
   const allowed=mode==='register'?'registered=1':mode==='setup'?'NOT EXISTS(SELECT 1 FROM staff WHERE role=\'lead\')':'singleton=1'
@@ -34,7 +61,7 @@ async function add(env,b,role,mode){
   const stmts=[statement(env.DB,sql,id,name,login,salt,hash,role,Date.now())]
   if(mode==='setup')stmts.unshift(statement(env.DB,'INSERT OR IGNORE INTO branch(singleton) VALUES(1)'))
   const results=await env.DB.batch(stmts)
-  requireThat(changed(results.at(-1)),mode==='setup'?'Руководитель уже настроен.':'Это имя занято или регистрация закрыта.',409)
+  requireThat(changed(results.at(-1)),mode==='setup'?'Руководитель уже настроен.':conflict,409)
   return {id,generation:1}
 }
 export async function enter(env,mode,b,ip){
@@ -51,12 +78,21 @@ export async function enter(env,mode,b,ip){
     return issue(env,await add(env,b,'manager','register'))
   }
   const {login}=fullName(b.name)
-  const k='login:'+await digest(login+'|'+ip)
+  const matches=(await directory(db)).filter(u=>login.includes(' ')?u.full===login:u.aliases.includes(login))
+  const member=matches.length===1?matches[0]:null
+  // У полного имени и фамилии общий счётчик попыток, включая старые записи.
+  const k='login:'+await digest((member?.full??login)+'|'+ip)
   await limit(db,k,9,300)
   requireThat(typeof b.password==='string'&&b.password.length<=128)
-  const u=await first(db,'SELECT id,generation,salt,verifier,active FROM staff WHERE login=?',login)
+  const u=member&&await first(db,'SELECT id,generation,salt,verifier,active FROM staff WHERE id=?',member.id)
   const hash=await verifier(b.password,u?.salt||random(16),env.PASSWORD_PEPPER)
-  requireThat(u?.active&&sameSecret(hash,u.verifier),'Проверьте ФИО и пароль или обратитесь к руководителю.',401)
+  const error='Проверьте фамилию и пароль. Если вход не удаётся, введите полное ФИО как при регистрации.'
+  requireThat(u?.active&&sameSecret(hash,u.verifier),error,401)
+  if(member.aliases.length>1&&!login.includes(' ')){
+    const result=await run(db,`UPDATE OR IGNORE staff SET login=?
+      WHERE id=? AND generation=? AND active=1 AND login IN (?,?)`,login,u.id,u.generation,member.login,login)
+    requireThat(changed(result),error,401)
+  }
   await run(db,'DELETE FROM attempts WHERE key=?',k)
   return issue(env,u)
 }

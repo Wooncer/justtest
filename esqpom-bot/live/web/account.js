@@ -57,8 +57,29 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     return result
   }
 
-  const nameInput='<label>ФИО<input name="name" autocomplete="username" minlength="2" maxlength="90" required></label>'
-  const passwordInput=login=>`<label>${login?'Пароль':'Новый пароль'}<input type="password" name="password" autocomplete="${login?'current':'new'}-password" minlength="8" maxlength="128" required></label><small>От 8 до 128 символов. Пробелы учитываются.</small>`
+  const nameInput=login=>`<label>${login?'Фамилия':'ФИО'}
+    <input name="name" placeholder="${login?'Иванов':'Иванов Иван Петрович'}" autocomplete="username" spellcheck="false" minlength="2" maxlength="90" required></label>
+    ${login?'':'<small data-surname aria-live="polite">Укажите фамилию первой. Она станет логином.</small>'}`
+  const passwordInput=login=>`<label for="userPassword">${login?'Пароль':'Новый пароль'}</label>
+    <div class="password"><input id="userPassword" type="password" name="password" autocomplete="${login?'current':'new'}-password" minlength="8" maxlength="128" required>
+    <button type="button" data-reveal aria-label="Показать пароль" aria-controls="userPassword">Показать</button></div>
+    ${login?'':'<small>От 8 до 128 символов. Пробелы учитываются.</small>'}`
+  function bindFields(root){
+    const hint=root.querySelector('[data-surname]')
+    const field=root.querySelector('[name=name]')
+    if(hint&&field)field.oninput=()=>{
+      const surname=field.value.normalize('NFKC').trim().split(/\s+/u)[0]
+      hint.textContent=surname?'Для входа используйте «'+surname+'».':'Укажите фамилию первой. Она станет логином.'
+    }
+    const toggle=root.querySelector('[data-reveal]')
+    const password=root.querySelector('[name=password]')
+    toggle.onclick=()=>{
+      const reveal=password.type==='password'
+      password.type=reveal?'text':'password'
+      toggle.textContent=reveal?'Скрыть':'Показать'
+      toggle.setAttribute('aria-label',toggle.textContent+' пароль')
+    }
+  }
   function welcome(mode='login'){
     if(!config?.ready&&setupKey!==null)mode='setup'
     if(!config?.ready&&mode!=='setup'){
@@ -69,9 +90,10 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     const login=mode==='login'
     const title={login:'Вход',register:'Регистрация менеджера',setup:'Настройка руководителя'}[mode]
     const submit={login:'Войти',register:'Зарегистрироваться',setup:'Создать учётную запись'}[mode]
-    entry.innerHTML=`<h2>${title}</h2><form method="post">${nameInput}${passwordInput(login)}
+    entry.innerHTML=`<h2>${title}</h2><form method="post">${nameInput(login)}${passwordInput(login)}
       <p role="alert"></p><button class="primary">${submit}</button></form>
       ${mode==='setup'?'':config.registration||!login?`<button class="toggle">${login?'Регистрация':'Вернуться ко входу'}</button>`:'<small>Для получения доступа обратитесь к руководителю.</small>'}`
+    bindFields(entry)
     const toggle=entry.querySelector('.toggle')
     if(toggle)toggle.onclick=()=>welcome(login?'register':'login')
     entry.querySelector('form').onsubmit=async e=>{
@@ -131,14 +153,33 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     finally{inside.inert=false}
   }
 
+  function settings(){
+    const theme=window.dispatcherTheme
+    show('Настройки',`<h3>Тема оформления</h3>
+      <div class="themes" role="group" aria-label="Тема оформления">
+        ${Object.entries({auto:'Авто',light:'Светлая',dark:'Тёмная'}).map(([id,label])=>
+          `<button data-theme-option="${id}" aria-pressed="${theme.mode===id}">${label}</button>`).join('')}
+      </div>
+      <p>В режиме «Авто» используется тема Telegram, а в браузере — тема устройства.</p>
+      <button class="secondary" id="back">Вернуться в профиль</button>`)
+    const buttons=modal.querySelectorAll('[data-theme-option]')
+    for(const button of buttons)button.onclick=()=>{
+      theme.choose(button.dataset.themeOption)
+      for(const item of buttons)item.setAttribute('aria-pressed',item===button)
+    }
+    $('#back').onclick=profile
+  }
+
   function profile(){
     const me=current()
     show('Профиль',`<div class="profile">${person(me)}</div>
+      <button class="secondary" id="settings">Настройки</button>
       <section id="connection"><h3>Telegram</h3>
       <p>${me.linked?'Аккаунт привязан.':'Откройте личный чат с ботом по одноразовой ссылке. Она действует 10 минут. Никому её не передавайте.'}</p>
       <button class="secondary" id="binding">${me.linked?'Отключить Telegram':'Привязать Telegram'}</button></section>
       <div class="actions">${me.role==='lead'?'<button class="primary" id="staff">Сотрудники</button>':''}
       <button id="logout" class="red">Выйти</button></div>`)
+    $('#settings').onclick=settings
     $('#logout').onclick=logout
     if($('#staff'))$('#staff').onclick=()=>{search='';run(()=>request('/api/admin'),admin)}
     $('#binding').onclick=()=>{
@@ -175,8 +216,9 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
   }
   function editor(data,user){
     show(user?'Сброс пароля':'Добавить сотрудника',`<form method="post">
-      ${user?`<b>${esc(user.name)}</b>`:nameInput+roleOptions('manager')}
+      ${user?`<b>${esc(user.name)}</b>`:nameInput(false)+roleOptions('manager')}
       ${passwordInput(false)}<footer><button type="button" id="back">Назад</button><button class="primary">${user?'Сбросить пароль':'Добавить'}</button></footer></form>`)
+    bindFields(modal)
     $('#back').onclick=()=>admin(data)
     modal.querySelector('form').onsubmit=e=>{
       e.preventDefault()
@@ -187,7 +229,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
   }
   function admin(data,status=''){
     const {users,registration}=data
-    show('Сотрудники',`<details id="groq">
+    show('Сотрудники',`<button id="back">Вернуться в профиль</button><details id="groq">
       <summary>Распознавание Groq · ${data.speech?'вкл':'выкл'}</summary>
       <p>Сервер передаёт записи из бота и сайта в Groq для распознавания. До 30 запросов в час на сотрудника. Действуют также лимиты и тарифы вашего аккаунта Groq.</p>
       ${data.managed?'<small>Ключ задан на сервере. Изменить его здесь нельзя.</small>':`
@@ -201,6 +243,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
       <button id="registration" class="secondary" role="switch" aria-checked="${registration}">Самостоятельная регистрация · ${registration?'вкл':'выкл'}</button></div>
       <p role="status">${status}</p>
       <input id="find" type="search" placeholder="Поиск по ФИО" aria-label="Поиск по ФИО"><div id="people"></div>`)
+    $('#back').onclick=profile
     if(!data.managed){
       $('#groq form').onsubmit=e=>{
         e.preventDefault()

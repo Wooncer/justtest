@@ -65,3 +65,27 @@ test('session transport preserves JSON, returns audio and never retries a confli
   assert.ok(cleared)
   assert.match(f.element('#entry').innerHTML,/Войти/)
 })
+
+test('login asks for surname and supports password reveal, signup previews the login',async t=>{
+  const f=fixture(t,'')
+  const {account}=await import('../web/account.js?login')
+  f.reply(()=>Response.json({ready:true,registration:true}))
+  await account({}).start()
+  const html=f.element('#entry').innerHTML
+  assert.match(html,/Фамилия/)
+  assert.match(html,/autocomplete="username"/)
+  assert.match(html,/autocomplete="current-password"/)
+  const reveal=f.element('[data-reveal]'),password=f.element('[name=password]')
+  reveal.setAttribute=(k,v)=>{reveal[k]=v}
+  password.type='password'
+  reveal.onclick()
+  assert.equal(password.type,'text')
+  assert.equal(reveal['aria-label'],'Скрыть пароль')
+  reveal.onclick()
+  assert.equal(password.type,'password')
+  f.element('.toggle').onclick()
+  const name=f.element('[name=name]')
+  name.value='  Ёлкин-Орлов  Пётр'
+  name.oninput()
+  assert.match(f.element('[data-surname]').textContent,/«Ёлкин-Орлов»/)
+})

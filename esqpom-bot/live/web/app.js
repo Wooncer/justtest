@@ -1,3 +1,4 @@
+import {quickDue,localFields,taskFilter} from './tasks.js'
 import {account,setup} from './account.js'
 import {openVoice} from './voice.js'
 const categories=['Паспорт','Копия УПД','Отгрузка','Другое']
@@ -76,24 +77,32 @@ function render(){
     `<button data-metric="${k}" class="${k}" aria-pressed="${filter===k&&k!=='all'}"><span>${icon(i)}</span><div>${label}<strong>${counts[k].length}</strong></div></button>`).join('')
   $('#tabs').innerHTML=Object.entries(choices).filter(([k])=>!['late','today'].includes(k)||filter===k).map(([k,v])=>
     `<button data-filter="${k}" aria-pressed="${filter===k}">${v} <b>${subset(k).length}</b></button>`).join('')
-  const q=$('#search').value.trim().toLowerCase().replace(/^№\s*/,'')
-  const rows=subset(filter).filter(t=>[t.number,t.category,user(t.author).name].some(s=>s.toLowerCase().includes(q)))
+  const q=$('#search').value
+  $('#resetSearch').hidden=!q
+  const rows=subset(filter).filter(taskFilter(q,user))
   $('#queue').innerHTML=rows.length?`<div class="grid heading"><span>Поручение</span><span>Автор</span><span>Срок ${page==='archive'?'':'↑'}</span><span>Статус</span></div>`+rows.map(row).join(''):
     `<div class="empty">${icon(q?'search':'done')}<h3>${q?'Ничего не найдено':'Здесь пока нет поручений'}</h3><button data-clear>Показать все открытые</button></div>`
 }
 function badge(t){return `<span class="badge ${esc(t.status)}">${statuses[t.status]}</span>`}
 function row(t){
+  const late=overdue(t,Date.now())
   const u=user(t.author),i=categories.indexOf(t.category)
   return `<button class="grid row" data-task="${esc(t.id)}">
     <span class="subject"><span class="pic c${i}">${icon(['file','copy','truck','more'][i])}</span><span>${esc(t.category)}<small>№ ${esc(t.number)}</small></span>${t.peer?'<span class="flag" title="Нужно выбрать приоритет">'+icon('flag')+'</span>':''}</span>
     <span class="author">${avatar(u)}${esc(u.name)}</span>
-    <span class="due ${overdue(t,Date.now())?'expired':''}">${dateText(t.due)}, ${time(t.due)}</span>
+    <span class="due ${late?'expired':''}">${late?'<strong>Просрочено</strong>':''}${dateText(t.due)}, ${time(t.due)}</span>
     ${badge(t)}${icon('right')}</button>`
 }
 $('#mic').innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8"/></svg>'
 $('#create').innerHTML=icon('plus')+'Новое поручение'
 $('#searchBox').insertAdjacentHTML('afterbegin',icon('search'))
 $('#search').oninput=render
+$('#resetSearch').innerHTML=icon('close')
+$('#resetSearch').onclick=()=>{
+  $('#search').value=''
+  render()
+  $('#search').focus()
+}
 $('#refresh').innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>'
 const modal=$('dialog')
 let opener
@@ -117,16 +126,26 @@ const footer=label=>`<footer><button type="button" data-close>Отмена</butt
 function create(fields,voiceVersion){
   const rev=view.rev
   const d=new Date(fields?.due??Date.now()+3600000)
-  const local=new Date(+d-d.getTimezoneOffset()*60000).toISOString()
+  const local=localFields(d)
   show(fields?'Проверьте поручение':'Новое поручение',`<form>
     ${fields?'<small>Проверьте распознанные данные и заполните пропуски.</small>':''}
     <label>Номер документа<input name="number" maxlength="40" placeholder="Например, 001234" required autofocus></label>
     <label>Категория<select name="category" required>${fields?'<option value="">Выберите категорию</option>':''}${categories.map(c=>'<option>'+c+'</option>').join('')}</select></label>
-    <div class="dates"><label>Дата<input type="date" name="date" value="${local.slice(0,10)}" required></label><label>Время<input type="time" name="time" value="${local.slice(11,16)}" required></label></div>
+    <div class="quick" role="group" aria-label="Быстрый выбор срока">
+      <button type="button" data-due="one">Через час</button>
+      <button type="button" data-due="two">Через 2 часа</button>
+      <button type="button" data-due="tomorrow">Завтра в 10:00</button>
+    </div>
+    <div class="dates"><label>Дата<input type="date" name="date" value="${local.date}" required></label><label>Время<input type="time" name="time" value="${local.time}" required></label></div>
     <small>Местное время · ${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</small>
     <label>Заметка<textarea name="note" maxlength="800" placeholder="Что нужно сделать?"></textarea></label>
     ${footer('Создать поручение')}</form>`)
   const form=modal.querySelector('form')
+  form.querySelectorAll('[data-due]').forEach(button=>button.onclick=()=>{
+    const next=localFields(quickDue(button.dataset.due))
+    form.elements.date.value=next.date
+    form.elements.time.value=next.time
+  })
   if(fields){
     const inputs=form.elements
     inputs.number.value=fields.number??''
@@ -185,7 +204,7 @@ function detail(t){
   if(t.status==='active'&&helper)controls+=action('finish','Завершить')+action('ask','Задать вопрос','secondary')
   if(t.status==='waiting'&&own)controls+=action('answer','Ответить')
   show(summary(t),`${badge(t)}
-    <p>Автор · ${esc(user(t.author).name)}</p><p class="${overdue(t,Date.now())?'expired':''}">Срок · ${day(t.due)}, ${time(t.due)}</p>
+    <p>Автор · ${esc(user(t.author).name)}</p><p class="${overdue(t,Date.now())?'expired':''}">${overdue(t,Date.now())?'Просрочено':'Срок'} · ${day(t.due)}, ${time(t.due)}</p>
     <p class="note">${esc(t.note)}</p><div class="actions">${controls}</div>
     <h3>История</h3>${t.history.slice().reverse().map(e=>`<article><b>${verbs[e.type]}</b><small>${e.by?esc(user(e.by).name)+' · ':''}${day(e.at)}, ${time(e.at)}</small><div class="note">${esc(e.text)}</div></article>`).join('')}`)
   modal.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
@@ -277,10 +296,9 @@ start()
 function telegram(){
   tg=window.Telegram?.WebApp
   if(!tg)return
-  const theme=()=>{document.documentElement.dataset.theme=tg.colorScheme}
+  window.dispatcherTheme.connect(tg)
   const viewport=()=>{if(tg.viewportHeight)document.documentElement.style.setProperty('--height',tg.viewportHeight+'px')}
-  theme();viewport()
-  tg.onEvent?.('themeChanged',theme)
+  viewport()
   tg.onEvent?.('viewportChanged',viewport)
   tg.BackButton?.onClick(()=>($('#voiceDialog[open]')||modal).close())
   updateBack()
