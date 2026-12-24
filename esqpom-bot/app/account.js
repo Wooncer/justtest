@@ -1,22 +1,42 @@
-import {apiOrigin} from './deployment.js'
+import {staticPages,localPC} from './deployment.js'
+import {backendAddress,inviteAddress} from './backend-address.js'
 const $=q=>document.querySelector(q)
-const tokenKey=apiOrigin?'dispatcher.justtest.esqpom.session':'dispatcher.session'
-let token='', setupKey=new URLSearchParams(location.hash.slice(1)).get('setup')
-if(setupKey!==null)history.replaceState(null,'',location.pathname+location.search)
-if(apiOrigin)setupKey=null
+const addressKey='dispatcher.justtest.esqpom.backend.v1'
+const oldTokenKey='dispatcher.justtest.esqpom.session'
+let apiOrigin='',token=''
+const invited=staticPages?inviteAddress(location.hash):''
+let setupKey=staticPages?null:new URLSearchParams(location.hash.slice(1)).get('setup')
+if(staticPages){
+  const values=new URLSearchParams(location.hash.slice(1))
+  if(values.has('api')||values.has('setup')){
+    values.delete('api')
+    values.delete('setup')
+    history.replaceState(null,'',location.pathname+location.search+(values.size?'#'+values:''))
+  }
+}else if(setupKey!==null)history.replaceState(null,'',location.pathname+location.search)
 export const setup=setupKey!==null
-if(!setup)try{token=sessionStorage.getItem(tokenKey)||''}catch{}
+try{
+  if(staticPages){
+    apiOrigin=backendAddress(localStorage.getItem(addressKey))
+    sessionStorage.removeItem(oldTokenKey)
+  }
+  if(!setup&&(!staticPages||apiOrigin)&&(!invited||invited===apiOrigin))token=sessionStorage.getItem(tokenKey())||''
+}catch{}
+
+function tokenKey(origin=apiOrigin){
+  return staticPages?'dispatcher.justtest.esqpom.session.v2:'+origin:'dispatcher.session'
+}
 
 function session(value){
   token=value
   try{
-    if(value)sessionStorage.setItem(tokenKey,value)
-    else sessionStorage.removeItem(tokenKey)
+    if(value)sessionStorage.setItem(tokenKey(),value)
+    else sessionStorage.removeItem(tokenKey())
   }catch{}
 }
 
 export function account({refresh,clear,show,modal,notify,person,roles,esc,current}){
-  let config, search=''
+  let config,serverBot=false,search='',pendingInvite=invited&&invited!==apiOrigin?invited:''
   const entry=$('#entry')
   $('#access').prepend($('.brand').cloneNode(true))
 
@@ -28,7 +48,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     welcome()
     const form=entry.querySelector('form')
     request('/api/config').then(data=>{
-      if(!form.isConnected||entry.inert)return
+      if(!form?.isConnected||entry.inert)return
       const changed=data.registration!==config.registration||!data.ready
       config=data
       if(changed&&!form.elements.name.value&&!form.elements.password.value)welcome()
@@ -36,8 +56,8 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
   }
 
   async function request(path,body,voiceVersion,signal){
-    if(!/^\/api\/[a-z]+(?:\/[a-z]+)?$/.test(path)||apiOrigin&&['/api/setup','/api/telegram'].includes(path))throw Error('Команда недоступна.')
-    const auth=token
+    if(!/^\/api\/[a-z]+(?:\/[a-z]+)?$/.test(path)||staticPages&&(!apiOrigin||pendingInvite||['/api/setup','/api/telegram'].includes(path)))throw Error('Команда недоступна.')
+    const origin=apiOrigin,auth=token
     const headers={}
     if(path==='/api/voice/audio'&&voiceVersion)headers['X-Voice-Version']=voiceVersion
     if(auth)headers.Authorization='Bearer '+auth
@@ -49,7 +69,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     const timer=setTimeout(()=>controller.abort(),path==='/api/voice/transcribe'?50000:30000)
     let response,result
     try{
-      response=await fetch(apiOrigin+path,{credentials:apiOrigin?'omit':'same-origin',method:body===undefined?'GET':'POST',headers,
+      response=await fetch(origin+path,{credentials:staticPages?'omit':'same-origin',method:body===undefined?'GET':'POST',headers,
         body:JSON.stringify(body),keepalive:path==='/api/logout',cache:'no-store',redirect:'error',signal:controller.signal})
       result=response.ok&&path==='/api/voice/audio'?await response.blob():await response.json()
     }catch{
@@ -57,9 +77,9 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     }finally{
       clearTimeout(timer)
       signal?.removeEventListener("abort",abort)
-      if(auth&&auth===token&&response?.status===401)reset()
+      if(origin===apiOrigin&&auth&&auth===token&&response?.status===401)reset()
     }
-    if(auth!==token&&path!=='/api/logout')throw Error('Сеанс завершён. Войдите снова.')
+    if((origin!==apiOrigin||auth!==token)&&path!=='/api/logout')throw Error('Сеанс завершён. Войдите снова.')
     if(!response.ok)throw Object.assign(Error(typeof result?.error==='string'?result.error:'Не удалось выполнить запрос.'),{status:response.status})
     return result
   }
@@ -87,10 +107,78 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
       toggle.setAttribute('aria-label',toggle.textContent+' пароль')
     }
   }
+  function connect(candidate='',message=''){
+    clear()
+    entry.innerHTML=`<h2>Подключиться к общей очереди</h2>
+      <p>Укажите HTTPS-адрес, полученный у руководителя.</p>
+      <form method="post" autocomplete="off">
+        <label>Адрес сервера<input name="server" inputmode="url" spellcheck="false" placeholder="https://queue.example.com" maxlength="262" required></label>
+        <p role="alert"></p><button class="primary">Проверить адрес</button>
+      </form>
+      ${apiOrigin?'<button class="secondary" id="currentServer">Оставить текущий адрес</button><button id="forgetServer">Удалить сохранённый адрес</button>':''}
+      <section class="localPrompt"><a class="secondary" href="./local.html">Попробовать на этом устройстве</a></section>`
+    const form=entry.querySelector('form')
+    const field=form.elements.server
+    const alert=entry.querySelector('[role=alert]')
+    field.value=candidate
+    alert.textContent=message
+    const confirmation=document.createElement('section')
+    confirmation.hidden=true
+    form.after(confirmation)
+    function review(origin){
+      confirmation.innerHTML='<p>Адрес, на который будут отправляться данные для входа</p><p><strong dir="ltr"></strong></p><button class="primary" type="button">Подтвердить адрес</button>'
+      confirmation.querySelector('strong').textContent=origin
+      confirmation.hidden=false
+      confirmation.querySelector('button').onclick=()=>selectServer(origin)
+    }
+    field.oninput=()=>{confirmation.hidden=true;alert.textContent=''}
+    form.onsubmit=e=>{
+      e.preventDefault()
+      const origin=backendAddress(field.value)
+      if(origin)review(origin)
+      else{
+        confirmation.hidden=true
+        alert.textContent='Введите адрес HTTPS с доменным именем, без пути и дополнительных параметров.'
+      }
+    }
+    if(candidate)review(candidate)
+    if($('#currentServer'))$('#currentServer').onclick=()=>{
+      pendingInvite=''
+      start()
+    }
+    if($('#forgetServer'))$('#forgetServer').onclick=()=>selectServer('')
+  }
+
+  function selectServer(origin){
+    if(origin!==apiOrigin){
+      session('')
+      apiOrigin=origin
+      session('')
+      config=undefined
+      search=''
+    }
+    pendingInvite=''
+    try{
+      if(origin)localStorage.setItem(addressKey,origin)
+      else localStorage.removeItem(addressKey)
+    }catch{}
+    start()
+  }
+
+  const serverActions=()=>staticPages?'<section class="serverChoice"><small dir="ltr"></small> <button type="button" class="secondary" data-change-server>Сменить адрес</button></section>':''
+  function bindServer(root){
+    if(!staticPages)return
+    const button=root.querySelector('[data-change-server]')
+    if(!button)return
+    root.querySelector('.serverChoice small').textContent=apiOrigin
+    button.onclick=()=>connect(apiOrigin)
+  }
+
   function welcome(mode='login'){
     if(!config?.ready&&setupKey!==null)mode='setup'
     if(!config?.ready&&mode!=='setup'){
-      entry.innerHTML='<h2>Ожидаем настройки</h2><p>Руководитель должен открыть ссылку для первого входа.</p><button class="secondary">Проверить ещё раз</button>'
+      entry.innerHTML='<h2>Ожидаем настройки</h2><p>Руководитель должен настроить учётную запись в панели на рабочем компьютере.</p><button class="secondary">Проверить ещё раз</button>'+serverActions()
+      bindServer(entry)
       entry.querySelector('button').onclick=start
       return
     }
@@ -99,7 +187,9 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     const submit={login:'Войти',register:'Зарегистрироваться',setup:'Создать учётную запись'}[mode]
     entry.innerHTML=`<h2>${title}</h2><form method="post">${nameInput(login)}${passwordInput(login)}
       <p role="alert"></p><button class="primary">${submit}</button></form>
-      ${mode==='setup'?'':config.registration||!login?`<button class="toggle">${login?'Регистрация':'Вернуться ко входу'}</button>`:'<small>Для получения доступа обратитесь к руководителю.</small>'}`
+      ${mode==='setup'?'':config.registration||!login?`<button class="toggle">${login?'Регистрация':'Вернуться ко входу'}</button>`:'<small>Для получения доступа обратитесь к руководителю.</small>'}
+      ${serverActions()}`
+    bindServer(entry)
     bindFields(entry)
     const toggle=entry.querySelector('.toggle')
     if(toggle)toggle.onclick=()=>welcome(login?'register':'login')
@@ -121,6 +211,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
   }
 
   async function start(){
+    if(staticPages&&(!apiOrigin||pendingInvite)){connect(pendingInvite);return}
     entry.textContent='Загрузка…'
     try{
       if(token)await refresh()
@@ -128,24 +219,29 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
         config=await request('/api/config')
         if(typeof config?.ready!=='boolean')throw Error('Сервер поручений недоступен.')
         if(config.ready)setupKey=null
+        serverBot=config.bot!==false
         welcome()
       }
     }catch(error){
       if(entry.querySelector('form'))return
-      if(apiOrigin&&!token){
+      if(staticPages&&!token){
         entry.innerHTML=`<h2>Работа с поручениями</h2>
           <p role="status">Общая очередь сейчас недоступна. Для неё требуется доступ к серверу филиала.</p>
           <button class="secondary">Подключиться к общей очереди</button>
           <section class="localPrompt">
             <small>Локальная очередь. Другие сотрудники её не видят. Используйте вымышленные данные.</small>
             <a class="primary" href="./local.html">Попробовать на этом устройстве</a>
-          </section>`
+          </section>`+serverActions()
+        bindServer(entry)
       }else{
         entry.innerHTML='<p role="alert"></p><button class="secondary">Повторить</button>'
         entry.querySelector('p').textContent=error.message
       }
       entry.querySelector('button').onclick=start
-      if(token)entry.insertAdjacentHTML('beforeend','<button id="leave">Выйти</button>')
+      if(token){
+        entry.insertAdjacentHTML('beforeend','<button id="leave">Выйти</button>'+serverActions())
+        bindServer(entry)
+      }
       if($('#leave'))$('#leave').onclick=logout
     }
   }
@@ -179,7 +275,11 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
           `<button data-theme-option="${id}" aria-pressed="${theme.mode===id}">${label}</button>`).join('')}
       </div>
       <p>В режиме «Авто» используется тема Telegram, а в браузере — тема устройства.</p>
-      <button class="secondary" id="back">Вернуться в профиль</button>`)
+      ${serverActions()}<button class="secondary" id="back">Вернуться в профиль</button>`)
+    if(staticPages){
+      bindServer(modal)
+      $('[data-change-server]').onclick=()=>{modal.close();connect(apiOrigin)}
+    }
     const buttons=modal.querySelectorAll('[data-theme-option]')
     for(const button of buttons)button.onclick=()=>{
       theme.choose(button.dataset.themeOption)
@@ -192,15 +292,15 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
     const me=current()
     show('Профиль',`<div class="profile">${person(me)}</div>
       <button class="secondary" id="settings">Настройки</button>
-      <section id="connection"><h3>Telegram</h3>
+      ${(!staticPages&&!localPC||me.linked||serverBot&&config)?`<section id="connection"><h3>Telegram</h3>
       <p>${me.linked?'Аккаунт привязан.':'Откройте личный чат с ботом по одноразовой ссылке. Она действует 10 минут. Никому её не передавайте.'}</p>
-      <button class="secondary" id="binding">${me.linked?'Отключить Telegram':'Привязать Telegram'}</button></section>
+      <button class="secondary" id="binding">${me.linked?'Отключить Telegram':'Привязать Telegram'}</button></section>`:''}
       <div class="actions">${me.role==='lead'?'<button class="primary" id="staff">Сотрудники</button>':''}
       <button id="logout" class="red">Выйти</button></div>`)
     $('#settings').onclick=settings
     $('#logout').onclick=logout
     if($('#staff'))$('#staff').onclick=()=>{search='';run(()=>request('/api/admin'),admin)}
-    $('#binding').onclick=()=>{
+    if($('#binding'))$('#binding').onclick=()=>{
       if(me.linked){
         if(confirm('Отключить Telegram от вашего профиля?'))run(async()=>{
           await request('/api/unlink',{})
@@ -258,7 +358,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
           ${data.speech?'<button type="button" class="red" id="removeKey">Удалить ключ</button>':''}
         </form>`}
     </details><div class="actions"><button id="add" class="primary">Добавить сотрудника</button>
-      <button id="registration" class="secondary" role="switch" aria-checked="${registration}">Самостоятельная регистрация · ${registration?'вкл':'выкл'}</button></div>
+      ${data.registrationLocked?'':`<button id="registration" class="secondary" role="switch" aria-checked="${registration}">Самостоятельная регистрация · ${registration?'вкл':'выкл'}</button>`}</div>
       <p role="status">${status}</p>
       <input id="find" type="search" placeholder="Поиск по ФИО" aria-label="Поиск по ФИО"><div id="people"></div>`)
     $('#back').onclick=profile
@@ -274,7 +374,7 @@ export function account({refresh,clear,show,modal,notify,person,roles,esc,curren
       if($('#removeKey'))$('#removeKey').onclick=()=>change({type:'speech',key:''},'Удалить ключ и отключить распознавание в Groq?')
     }
     $('#add').onclick=()=>editor(data)
-    $('#registration').onclick=()=>change({type:'registration',registration:!registration},
+    if($('#registration'))$('#registration').onclick=()=>change({type:'registration',registration:!registration},
       registration?'Закрыть самостоятельную регистрацию?':'Разрешить всем посетителям регистрироваться как менеджеры?')
     const find=$('#find')
     find.value=search

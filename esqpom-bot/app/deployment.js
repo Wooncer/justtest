@@ -1,1 +1,3 @@
-export const apiOrigin="https://esqpom-queue.katerisha.chatgpt.site"
+export const staticPages=true
+export const speechProxy=false
+export const localPC=false

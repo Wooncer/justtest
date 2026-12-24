@@ -1,13 +1,13 @@
-import {apiOrigin} from './deployment.js'
+import {speechProxy} from './deployment.js'
 import {speechEngine,whisperRevision,speechFetch} from './speech-cache.js'
 
-const speechRoot=new URL('/speech-assets/',apiOrigin||self.location.href).href
+const speechRoot=new URL('/speech-assets/',self.location.href).href
 let model,notify
 self.fetch=speechFetch(self,speechRoot,loading=>notify?.({stage:loading?'download':'model'}))
 
 async function openModel(onModel){
   let lib,base
-  if(self.name!=='local-demo')try{
+  if(speechProxy&&self.name!=='local-demo')try{
     lib=await import(speechRoot+'transformers.min.js')
     base=speechRoot
   }catch{}

@@ -1,1 +1,0 @@
-ALTER TABLE branch ADD COLUMN registration_open INTEGER NOT NULL DEFAULT 0;

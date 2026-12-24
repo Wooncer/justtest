@@ -350,3 +350,5 @@ button:disabled{opacity:.55;cursor:default}
 .localBanner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;margin-bottom:18px;border-radius:12px;color:var(--gold);background:var(--sand);font-size:14px}
 .localBanner small{font-size:13px;color:inherit}
 .localExit{color:var(--accent);font-weight:600;display:inline-flex;min-height:44px;align-items:center;flex:none}
+.serverChoice{margin-top:16px;display:grid;justify-items:start;gap:6px;overflow-wrap:anywhere}
+.localPrompt a.secondary{display:block;text-align:center;padding:11px;border-radius:10px;text-decoration:none}
